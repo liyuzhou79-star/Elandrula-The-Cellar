@@ -179,7 +179,7 @@ namespace Elandrula
         // pause / settings was hardcoded in three
         // places and could drift from the package;
         // read the package version, const fallback
-        const string AppVersionFallback = "0.6.43";
+        const string AppVersionFallback = "0.6.44";
         static string AppVersion()
         {
             string v = Application.version;
@@ -199,6 +199,7 @@ namespace Elandrula
             sfxSliders =
                 new System.Collections.Generic.List<Slider>();
         Text settingsGhostLabel;
+        Text menuGhostLabel;
         Font cnFont; // v0.6.6 Long Cang subset (OFL)
         Font enFont; // v0.6.34 Scrawling Darkly (OFL)
         float introElapsed = -1f; // v0.6.14 audit: played time, not wall clock
@@ -267,6 +268,8 @@ namespace Elandrula
         // sigh (CC0) on a random 70-95s timer
         AudioClip sighClip;
         AudioSource sighSrc;
+        AudioSource heartSrc;
+        AudioClip bookClip, keyClip, unlockClip, lockedClip, exitClip;
         // v0.6.37: three pre-cut independent files
         // (0.275/1.420/1.110s to end); rotation
         // never seeks inside one shared clip
@@ -5029,7 +5032,7 @@ namespace Elandrula
             // v0.6.41 user: menu is the target image
             // pasted full-screen; 3D menu scene off
             menuSceneRoot.SetActive(false);
-            Debug.Log("[Elandrula] v0.6.43 spawn presets x6");
+            Debug.Log("[Elandrula] v0.6.44 sfx + menu ghost toggle");
             return;
             var root = menuSceneRoot.transform;
             // floor / ceiling / side walls / end wall
@@ -5603,7 +5606,12 @@ namespace Elandrula
             creakClip = Resources.Load<AudioClip>("Audio/door-creak");
             flashClip = Resources.Load<AudioClip>(
                 "Audio/sfx-flashclick");
-            heartClip = Resources.Load<AudioClip>("Audio/heartbeat");
+            heartClip = Resources.Load<AudioClip>("Audio/sfx-heart");
+            bookClip = Resources.Load<AudioClip>("Audio/sfx-book");
+            keyClip = Resources.Load<AudioClip>("Audio/sfx-key");
+            unlockClip = Resources.Load<AudioClip>("Audio/sfx-unlock");
+            lockedClip = Resources.Load<AudioClip>("Audio/sfx-locked");
+            exitClip = Resources.Load<AudioClip>("Audio/sfx-exit");
             screamClips = new[]
             {
                 Resources.Load<AudioClip>(
@@ -5620,9 +5628,9 @@ namespace Elandrula
                 "Audio/child-sigh");
             stepClips = new[]
             {
-                Resources.Load<AudioClip>("Audio/step1"),
-                Resources.Load<AudioClip>("Audio/step2"),
-                Resources.Load<AudioClip>("Audio/step3"),
+                Resources.Load<AudioClip>("Audio/sfx-step1"),
+                Resources.Load<AudioClip>("Audio/sfx-step2"),
+                Resources.Load<AudioClip>("Audio/sfx-step3"),
             };
             dripLoopSrc = MakeSource(0.16f * sfxVol, true);
             dripLoopSrc.clip =
@@ -5767,8 +5775,12 @@ namespace Elandrula
             breathSrc = MakeSource(0f, true);
             breathSrc.clip = Resources.Load<AudioClip>(
                 "Audio/breathing");
-            if (!OnlyDoorFlashAudio
-                && breathSrc.clip != null) breathSrc.Play();
+            if (breathSrc.clip != null) breathSrc.Play();
+            // v0.6.44 heartbeat loop, volume/pitch
+            // driven by stare time in Update
+            heartSrc = MakeSource(0f, true);
+            heartSrc.clip = heartClip;
+            if (heartClip != null) heartSrc.Play();
             // v0.3.2 body cloth: wood-creak clip pitched
             // up through a low-pass reads as fabric;
             // one-shot per step / fast head turn, kept
@@ -5905,8 +5917,8 @@ namespace Elandrula
             // sigh (plus door/flash/whoosh as before).
             // Everything else stays dormant.
             AudioSource[] mute = { musicLowSrc,
-                ambLoopSrc, dripLoopSrc, breathSrc,
-                stepSrc, bodySrc, eventSrc, omenSrc,
+                ambLoopSrc, dripLoopSrc,
+                bodySrc, eventSrc, omenSrc,
                 pipeKnockSrc, pipeFlowSrc };
             // v0.6.22 audit: mute alone left dormant
             // loops decoding and one-shots taking
@@ -6081,8 +6093,11 @@ namespace Elandrula
             float pitch = 1f)
         {
             if (OnlyDoorFlashAudio && clip != doorClip
-                && clip != flashClip && clip != creakClip)
-                return; // v0.6.3 dormant non-door/flash
+                && clip != flashClip && clip != creakClip
+                && clip != bookClip && clip != keyClip
+                && clip != unlockClip && clip != lockedClip
+                && clip != exitClip)
+                return; // v0.6.44 only approved sfx
             if (clip != null && sfxSrc != null)
             {
                 sfxSrc.pitch = pitch;
@@ -6916,6 +6931,23 @@ namespace Elandrula
             vrt2.anchorMin = vrt2.anchorMax = new Vector2(0.97f, 0.045f);
             vrt2.anchoredPosition = Vector2.zero;
             vrt2.sizeDelta = new Vector2(300f, 44f);
+            // v0.6.44 user: ghost toggle back at
+            // its original menu corner (bottom
+            // right, above version), synced with
+            // settings/pause, default on, remembered
+            var menuGhostBtn = MakeButton(menuRoot.transform,
+                ghostEnabled ? "她：开" : "她：关（测试）",
+                new Vector2(0.97f, 0.095f), new Vector2(-150f, 0f),
+                new Vector2(340f, 64f), 34, ToggleGhost);
+            menuGhostLabel =
+                menuGhostBtn.GetComponentInChildren<Text>();
+            if (cnFont != null) menuGhostLabel.font = cnFont;
+            menuGhostLabel.alignment = TextAnchor.MiddleRight;
+            menuGhostLabel.color =
+                new Color(0.85f, 0.83f, 0.80f, 0.85f);
+            var mgImg = menuGhostBtn.GetComponent<Image>();
+            if (mgImg != null)
+                mgImg.color = new Color(0f, 0f, 0f, 0f);
             // HELP page
             helpRoot = new GameObject("Help", typeof(RectTransform));
             helpRoot.transform.SetParent(root, false);
@@ -6972,7 +7004,7 @@ namespace Elandrula
                 "集齐后回出口逃出\n" +
                 "回头时，小心身后\n\n" +
                 "Elandrula: The Cellar\n" +
-                "github.com/liyuzhou79-star",
+                "github.com/liyuzhou79-star/Elandrula-The-Cellar",
                 50, new Color(0.92f, 0.90f, 0.86f));
             helpBody.horizontalOverflow =
                 HorizontalWrapMode.Wrap;
@@ -7011,7 +7043,7 @@ namespace Elandrula
             linkBtn.targetGraphic = linkImg;
             linkBtn.onClick.AddListener(() =>
                 Application.OpenURL(
-                    "https://github.com/liyuzhou79-star"));
+                    "https://github.com/liyuzhou79-star/Elandrula-The-Cellar"));
             MakeWordButton(helpRoot.transform, "Back",
                 new Vector2(0.09f, 0.09f), Vector2.zero,
                 new Vector2(320f, 110f), 72, 5f, handFont,
@@ -7837,6 +7869,9 @@ namespace Elandrula
                 settingsGhostLabel.text = ghostEnabled
                     ? "她：开（回头会出现）"
                     : "她：关（测试，不会出现）";
+            if (menuGhostLabel != null)
+                menuGhostLabel.text = ghostEnabled
+                    ? "她：开" : "她：关（测试）";
             if (ghostToggleLabel != null)
                 ghostToggleLabel.text = ghostEnabled
                     ? "她：开（回头会出现）"
@@ -7985,8 +8020,8 @@ namespace Elandrula
                     nearDoor.locked = false;
                     nearDoor.target = 1.75f;
                     nearDoor.knobTurn = 0.35f;
-                    PlayDoorSfx(nearDoor, flashClip,
-                        0.32f, nearDoor.pitch * 1.9f);
+                    PlayDoorSfx(nearDoor, unlockClip,
+                        0.8f, nearDoor.pitch);
                     PlayDoorSfx(nearDoor, doorClip,
                         0.9f, nearDoor.pitch);
                     PlayDoorSfx(nearDoor, creakClip,
@@ -8001,16 +8036,21 @@ namespace Elandrula
                     // panel shudder, latch + dull thud
                     nearDoor.shake = 0.55f;
                     nearDoor.knobTurn = 0.35f;
-                    PlayDoorSfx(nearDoor, flashClip,
-                        0.45f, nearDoor.pitch * 1.7f);
+                    PlayDoorSfx(nearDoor, lockedClip,
+                        0.85f, nearDoor.pitch);
                     PlayDoorSfx(nearDoor, creakClip,
-                        0.7f, nearDoor.pitch * 0.85f);
+                        0.35f, nearDoor.pitch * 0.85f);
                     PlayDoorSfx(nearDoor, doorClip,
                         0.55f, nearDoor.pitch * 0.55f);
                 }
                 return;
             }
+            bool openingExit = nearDoor.exit
+                && nearDoor.target <= 1f;
             nearDoor.target = nearDoor.target > 1f ? 0f : 1.75f;
+            if (openingExit)
+                PlayDoorSfx(nearDoor, exitClip,
+                    0.95f, nearDoor.pitch * 0.72f);
             nearDoor.knobTurn = 0.35f;
             // v0.1.8 knob click separate from the swing
             PlayDoorSfx(nearDoor, flashClip, 0.32f,
@@ -8039,7 +8079,7 @@ namespace Elandrula
                 if (dx * dx + dz * dz > 1.21f) continue;
                 b.SetActive(false);
                 deposited++;
-                PlaySfx(pickupClip, 0.9f);
+                PlaySfx(bookClip, 0.75f);
                 UpdateCount();
                 if (!lbActive)
                 {
@@ -8066,7 +8106,7 @@ namespace Elandrula
                 if (dx * dx + dz * dz > 1.21f) continue;
                 k.SetActive(false);
                 keysHeld++;
-                PlaySfx(pickupClip, 0.9f);
+                PlaySfx(keyClip, 0.8f);
                 UpdateCount();
                 break;
             }
@@ -8918,15 +8958,32 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 // the exertion breath layer
                 pantK = Mathf.Max(0f, pantK - dt * 0.22f);
                 float bv = state == State.Playing && !paused
-                    ? (0.014f + exertion * 0.17f
-                        + pantK * 0.16f) * sfxVol : 0f;
-                if (!OnlyDoorFlashAudio)
-                    breathSrc.volume = Mathf.MoveTowards(
+                    ? (0.03f + exertion * 0.15f
+                        + pantK * 0.14f
+                        + (lbActive && lbSeen ? 0.20f : 0f))
+                        * sfxVol : 0f;
+                breathSrc.volume = Mathf.MoveTowards(
                         breathSrc.volume, bv,
                         Time.unscaledDeltaTime
                             * (pantK > 0.05f ? 0.9f : 0.25f));
                 breathSrc.pitch = 0.92f + exertion * 0.28f
-                    + pantK * 0.22f;
+                    + pantK * 0.22f
+                    + (lbActive && lbSeen ? 0.18f : 0f);
+                // v0.6.44 heartbeat: only while she is
+                // seen, faster/louder the longer stared
+                if (heartSrc != null)
+                {
+                    float hk = lbActive && lbSeen
+                        && state == State.Playing && !paused
+                        ? Mathf.Clamp01(lbStare / 2.2f) : 0f;
+                    float hv = (lbActive && lbSeen
+                        && state == State.Playing && !paused)
+                        ? (0.35f + hk * 0.55f) * sfxVol : 0f;
+                    heartSrc.volume = Mathf.MoveTowards(
+                        heartSrc.volume, hv,
+                        Time.unscaledDeltaTime * 1.6f);
+                    heartSrc.pitch = 0.85f + hk * 0.85f;
+                }
             }
             // v0.5.8 cold breath mist: one faint puff
             // per exhale, period driven by the breath
@@ -9892,7 +9949,7 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             if (planar > 0.4f && cc.isGrounded)
             {
                 stepAcc += planar * dt;
-                float stride = sprint ? 2.7f : 2.0f;
+                float stride = sprint ? 2.25f : 2.0f;
                 if (stepAcc >= stride)
                 {
                     stepAcc = 0f;
@@ -9902,7 +9959,7 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                         idx = (idx + 1) % stepClips.Length;
                     lastStep = idx;
                     var clip = stepClips[idx];
-                    if (!OnlyDoorFlashAudio && clip != null) // v0.6.22 dormant steps
+                    if (clip != null) // v0.6.44 footsteps on
                     {
                         // stone floor; near a puddle the
                         // step turns dull and heavy
@@ -9967,8 +10024,8 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                                     0.62f, 0.72f)
                                 : UnityEngine.Random.Range(
                                     0.9f, 1.08f);
-                        float stepVol = (sprint ? 0.72f
-                            : 0.55f) * (wet ? 1.25f
+                        float stepVol = (sprint ? 0.55f
+                            : 0.42f) * (wet ? 1.25f
                                 : thresh ? 1.1f : 1f);
                         stepSrc.PlayOneShot(clip, stepVol);
                         // v0.4.2 step echo (long corridors
