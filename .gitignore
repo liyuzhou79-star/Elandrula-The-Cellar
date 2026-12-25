@@ -1,0 +1,31 @@
+# Unity generated
+Library/
+Temp/
+Logs/
+UserSettings/
+obj/
+Build/
+Builds/
+*.apk
+*.aab
+*.idsig
+
+# Signing / secrets — never commit
+*.keystore
+*.jks
+keystore.properties
+
+# Not redistributed (see ASSETS.md)
+Assets/Resources/Audio/music-demonic.mp3
+Assets/Resources/Audio/music-demonic.mp3.meta
+Assets/Resources/Intro/unity-icon.png
+Assets/Resources/Intro/unity-icon.png.meta
+Assets/Resources/Models/DeathBook/
+Assets/Resources/Models/DeathBook.meta
+
+# OS / editor
+.DS_Store
+.vs/
+.idea/
+*.csproj
+*.sln
