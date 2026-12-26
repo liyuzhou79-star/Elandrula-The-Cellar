@@ -318,7 +318,7 @@ namespace Elandrula
         // pause / settings was hardcoded in three
         // places and could drift from the package;
         // read the package version, const fallback
-        const string AppVersionFallback = "0.6.80";
+        const string AppVersionFallback = "0.6.81";
         static string AppVersion()
         {
             string v = Application.version;
@@ -622,6 +622,7 @@ namespace Elandrula
         int rippleIdx;
         Mesh rippleMesh;
         ParticleSystem dust;
+        bool dustOn; // v0.6.81 beam dust emission state
         // v0.5.8 cold breath mist: faint exhale fog
         // in the flashlight beam, synced to the
         // breath loop pitch/exertion; invisible
@@ -1551,54 +1552,41 @@ namespace Elandrula
             darkMat.SetFloat("_Smoothness", 0f);
         }
 
-        readonly Dictionary<string, Material> tileCache =
-            new Dictionary<string, Material>();
-
-        // v0.1.5: repeat stone textures by real box size so
-        // long walls/floors do not stretch one 1024 tile.
-        Material TiledMat(Material mat, Vector3 scale)
+        // v0.6.81 effects: exact world-scale UV.
+        // TiledMat rounded repeat counts to 0.5
+        // steps, so the 3m wall height at a 2.4m
+        // tile (1.25 repeats) became 1.0 and the
+        // stone stretched 25% vertically; wall
+        // segments of different lengths jumped
+        // period at corners. Box now clones the
+        // cube mesh and scales its UVs by the
+        // real size, sharing the one material --
+        // atmosphere merge groups by material,
+        // so grouping gets coarser, not finer.
+        static Vector2 TileUv(float tile, bool flat,
+            Vector3 scale)
         {
-            float tile;
-            bool flat;
+            float u = flat ? scale.x / tile
+                : Mathf.Max(scale.x, scale.z) / tile;
+            float v = flat ? scale.z / tile
+                : scale.y / tile;
+            return new Vector2(
+                Mathf.Max(0.01f, u),
+                Mathf.Max(0.01f, v));
+        }
+
+        bool TiledUvFor(Material mat, Vector3 scale,
+            out Vector2 uv)
+        {
+            uv = Vector2.one;
             if (mat == wallMat || mat == wallMatW
                 || mat == wallMatN || mat == wallMatE
                 || mat == trimMat || mat == trimMatW
                 || mat == trimMatN || mat == trimMatE)
-            { tile = 2.4f; flat = false; }
-            else if (mat == floorMat) { tile = 3f; flat = true; }
-            else if (mat == ceilMat) { tile = 3f; flat = true; }
-            else return mat;
-            float u = flat ? scale.x / tile
-                : Mathf.Max(scale.x, scale.z) / tile;
-            float v = flat ? scale.z / tile : scale.y / tile;
-            u = Mathf.Max(0.25f, Mathf.Round(u * 2f) / 2f);
-            v = Mathf.Max(0.25f, Mathf.Round(v * 2f) / 2f);
-            // v0.6.71 audit: the key was mat.name
-            // + u + "x" + v, but the unnamed
-            // wall/floor/ceil base materials all
-            // shared one default name, so equal
-            // tiling sizes collided across
-            // materials: the 138x102 ceiling hit
-            // the floor clone cached just before
-            // it (whole-map ceiling wore the
-            // floor texture at the floor tint,
-            // ~1.8x the designed ceiling tint),
-            // and the exit stone step (floor,
-            // u=v=0.5) hit a south lintel's wall
-            // clone. Key by instance identity,
-            // same as the MergeAtmosphere groups.
-            string key = mat.GetInstanceID()
-                + "," + u + "x" + v;
-            Material m;
-            if (tileCache.TryGetValue(key, out m)) return m;
-            m = new Material(mat);
-            m.SetTextureScale("_BaseMap", new Vector2(u, v));
-            // v0.2.0 keep PBR maps in register
-            m.SetTextureScale("_BumpMap", new Vector2(u, v));
-            m.SetTextureScale("_MetallicGlossMap",
-                new Vector2(u, v));
-            tileCache[key] = m;
-            return m;
+            { uv = TileUv(2.4f, false, scale); return true; }
+            if (mat == floorMat || mat == ceilMat)
+            { uv = TileUv(3f, true, scale); return true; }
+            return false;
         }
 
         GameObject Box(string name, Vector3 pos, Vector3 scale,
@@ -1610,13 +1598,28 @@ namespace Elandrula
             go.transform.position = pos;
             go.transform.localScale = scale;
             if (mat != null)
+            {
                 go.GetComponent<Renderer>().sharedMaterial =
-                    TiledMat(mat, scale);
+                    mat;
+                Vector2 uv;
+                if (TiledUvFor(mat, scale, out uv))
+                {
+                    var mf = go.GetComponent<MeshFilter>();
+                    var mesh = Instantiate(mf.sharedMesh);
+                    var uvs = mesh.uv;
+                    for (int i = 0; i < uvs.Length; i++)
+                        uvs[i] = new Vector2(
+                            uvs[i].x * uv.x,
+                            uvs[i].y * uv.y);
+                    mesh.uv = uvs;
+                    mf.sharedMesh = mesh;
+                }
+            }
             return go;
         }
 
         // v0.4.6 static pipework detail piece: shared
-        // material kept as-is (no TiledMat variant) so
+        // material kept as-is (no tiled-UV variant) so
         // the atmosphere merge groups it, no shadow
         // casting, no collider, joins the cull list.
         Renderer PipePiece(string name, Vector3 pos,
@@ -4674,7 +4677,7 @@ namespace Elandrula
                 new Vector3(0.12f, -0.08f, 0.25f);
             dust = dustGo.AddComponent<ParticleSystem>();
             var main = dust.main;
-            main.maxParticles = 60; // v0.6.4 gen-1 has no beam dust: faint only
+            main.maxParticles = 32; // v0.6.81 effects: faint beam dust, capped low
             main.startLifetime =
                 new ParticleSystem.MinMaxCurve(2.2f, 4f);
             main.startSpeed =
@@ -4689,8 +4692,12 @@ namespace Elandrula
                 ParticleSystemSimulationSpace.World;
             main.gravityModifier = 0f;
             var emission = dust.emission;
-            emission.rateOverTime = 6f;
-            emission.enabled = false; // v0.6.22 gen-1 no beam dust: never emits
+            emission.rateOverTime = 1.5f;
+            // v0.6.81 effects: dust was built in
+            // v0.6.22 but emission stayed off;
+            // Update enables it only in game with
+            // the flashlight on (see dustOn)
+            emission.enabled = false;
             dust.Stop(true,
                 ParticleSystemStopBehavior.StopEmittingAndClear);
             var shape = dust.shape;
@@ -8025,7 +8032,7 @@ namespace Elandrula
                 // v0.6.41 words already in bg image:
                 // transparent hotspot, faint press glow
                 baseCol = new Color(1f, 0.24f, 0.16f, 0f);
-                hotCol = new Color(1f, 0.24f, 0.16f, 0.45f);
+                hotCol = new Color(1f, 0.24f, 0.16f, 0.12f); // v0.6.81 effects: press feedback only, do not cover the printed word
                 t.color = baseCol;
             }
             var trig = go.AddComponent<EventTrigger>();
@@ -10579,6 +10586,25 @@ namespace Elandrula
             // of a hard cut; rare micro-flicker while playing
             float flashTarget = flashOn
                 && state == State.Playing ? 1f : 0f;
+            // v0.6.81 effects: beam dust only
+            // while playing, unpaused, lamp on;
+            // off/pause/menu stops and clears so
+            // no motes hang in the dark
+            if (dust != null)
+            {
+                bool wantDust = flashOn && !paused
+                    && state == State.Playing;
+                if (wantDust != dustOn)
+                {
+                    dustOn = wantDust;
+                    var dem = dust.emission;
+                    dem.enabled = wantDust;
+                    if (wantDust) dust.Play();
+                    else dust.Stop(true,
+                        ParticleSystemStopBehavior
+                            .StopEmittingAndClear);
+                }
+            }
             // v0.5.0 audit: unscaled, so pausing
             // mid-fade does not freeze the lamp
             // half-lit behind the pause panel

@@ -450,6 +450,36 @@ namespace Elandrula.EditorTools
             // closed door in that band read as
             // clear line of sight) and proximity
             // end/death requires line of sight.
+            // v0.6.81 effects: exact world-scale
+            // UV (wall 2.6m long, 3m high at 2.4m
+            // tile = 1.083x1.25, no 0.5 rounding)
+            // and faint beam dust config
+            bool tileUvOk = false;
+            try
+            {
+                var gt2 = typeof(Elandrula.ElandrulaGame);
+                var mTile = gt2.GetMethod("TileUv",
+                    System.Reflection.BindingFlags.Static
+                    | System.Reflection.BindingFlags.NonPublic);
+                var uv = (Vector2)mTile.Invoke(null,
+                    new object[] { 2.4f, false,
+                        new Vector3(2.6f, 3f, 0.25f) });
+                var dustF = gt2.GetField("dust",
+                    System.Reflection.BindingFlags.Instance
+                    | System.Reflection.BindingFlags.NonPublic);
+                var dust = dustF.GetValue(game)
+                    as ParticleSystem;
+                tileUvOk = mTile != null
+                    && Mathf.Abs(uv.x - 2.6f / 2.4f)
+                        < 0.001f
+                    && Mathf.Abs(uv.y - 1.25f) < 0.001f
+                    && dust != null
+                    && dust.main.maxParticles <= 36
+                    && dust.emission.rateOverTime
+                        .constant <= 1.8f
+                    && !dust.emission.enabled;
+            }
+            catch { tileUvOk = false; }
             // Assert the decision table.
             bool losRayOk = false;
             {
@@ -504,7 +534,7 @@ namespace Elandrula.EditorTools
                     && spawnSpheresOk && west1RoomOk
                     && wallsMergedOk && exitLockOk
                     && cullRadOk && knobLatchOk
-                    && guardedClickOk && losRayOk
+                    && guardedClickOk && losRayOk && tileUvOk
                     && shelfCount == 0
                     ? 0 : 2);
         }
