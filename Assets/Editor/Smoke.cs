@@ -211,6 +211,25 @@ namespace Elandrula.EditorTools
                     + " sort=" + vsr.sortingOrder + "/"
                     + csr.sortingOrder);
             }
+            // v0.6.72: spawn spheres must clear
+            // the floor at an open point in the
+            // spawn room. v0.6.71 skirt sphere
+            // y=0.35 r=0.42 bottomed at -0.07,
+            // inside the floor box, so she could
+            // never spawn; guard the heights.
+            var openPt = new Vector3(3f, 0f, -34f);
+            bool spawnSpheresOk =
+                !Physics.CheckSphere(
+                    openPt + Vector3.up * 1.1f, 0.45f,
+                    ~0, QueryTriggerInteraction.Ignore)
+                && !Physics.CheckSphere(
+                    openPt + Vector3.up * 0.46f, 0.42f,
+                    ~0, QueryTriggerInteraction.Ignore)
+                && !Physics.CheckSphere(
+                    openPt + Vector3.up * 1.75f, 0.38f,
+                    ~0, QueryTriggerInteraction.Ignore);
+            Debug.Log("[ElandrulaSmoke] spawnSpheresOk="
+                + spawnSpheresOk);
             bool player = GameObject.Find("Player") != null;
             bool ghost = GameObject.Find("Ghost") != null;
             bool canvas = GameObject.Find("Canvas") != null;
@@ -234,6 +253,7 @@ namespace Elandrula.EditorTools
                     && musicPlaying && wordBtns >= 4
                     && titleFont.Contains("Scrawling")
                     && screamOk && sighOk && symOk && headOk
+                    && spawnSpheresOk
                     ? 0 : 2);
         }
     }

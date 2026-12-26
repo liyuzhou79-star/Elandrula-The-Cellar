@@ -277,7 +277,7 @@ namespace Elandrula
         // pause / settings was hardcoded in three
         // places and could drift from the package;
         // read the package version, const fallback
-        const string AppVersionFallback = "0.6.71";
+        const string AppVersionFallback = "0.6.72";
         static string AppVersion()
         {
             string v = Application.version;
@@ -5562,59 +5562,122 @@ namespace Elandrula
                             "Universal Render Pipeline/Lit"));
                         mats[m].name = name + "Mat";
                         Texture baseTex = null;
+                        // v0.6.72 audit: glTFast URP
+                        // ShaderGraph materials name
+                        // their properties
+                        // baseColorTexture /
+                        // baseColorFactor /
+                        // normalTexture /
+                        // emissiveFactor /
+                        // emissiveTexture /
+                        // metallicFactor /
+                        // roughnessFactor -- there is
+                        // no _BaseMap/_BumpMap/
+                        // _EmissionColor/_Smoothness
+                        // on them, so the v0.6.71
+                        // mapping branches were dead
+                        // code and the texture only
+                        // survived via mainTexture's
+                        // first-texture fallback.
+                        // Read the real names, URP
+                        // names as fallback.
+                        // metallicRoughnessTexture
+                        // is deliberately NOT copied
+                        // into _MetallicGlossMap:
+                        // glTF packs G=roughness
+                        // B=metallic, URP wants
+                        // R=metallic A=smoothness.
+                        Color baseCol = Color.white;
+                        float smooth = 0.1f;
+                        float metal = 0f;
                         if (src != null)
                         {
-                            if (src.HasProperty("_BaseMap"))
+                            if (src.HasProperty(
+                                    "baseColorTexture"))
+                                baseTex = src.GetTexture(
+                                    "baseColorTexture");
+                            if (baseTex == null
+                                && src.HasProperty(
+                                    "_BaseMap"))
                                 baseTex = src.GetTexture(
                                     "_BaseMap");
                             if (baseTex == null)
                                 baseTex = src.mainTexture;
-                            if (src.HasProperty("_BumpMap"))
-                            {
-                                var bump = src.GetTexture(
+                            if (src.HasProperty(
+                                    "baseColorFactor"))
+                                baseCol = src.GetColor(
+                                    "baseColorFactor");
+                            Texture bump = null;
+                            if (src.HasProperty(
+                                    "normalTexture"))
+                                bump = src.GetTexture(
+                                    "normalTexture");
+                            if (bump == null
+                                && src.HasProperty(
+                                    "_BumpMap"))
+                                bump = src.GetTexture(
                                     "_BumpMap");
-                                if (bump != null)
-                                {
-                                    mats[m].SetTexture(
-                                        "_BumpMap", bump);
-                                    mats[m].EnableKeyword(
-                                        "_NORMALMAP");
-                                }
-                            }
-                            if (src.HasProperty(
-                                    "_MetallicGlossMap"))
+                            if (bump != null)
                             {
-                                var mg = src.GetTexture(
-                                    "_MetallicGlossMap");
-                                if (mg != null)
-                                {
-                                    mats[m].SetTexture(
-                                        "_MetallicGlossMap",
-                                        mg);
-                                    mats[m].EnableKeyword(
-                                        "_METALLICSPECGLOSSMAP");
-                                }
+                                mats[m].SetTexture(
+                                    "_BumpMap", bump);
+                                mats[m].EnableKeyword(
+                                    "_NORMALMAP");
                             }
+                            Color em = Color.black;
+                            Texture emTex = null;
                             if (src.HasProperty(
+                                    "emissiveFactor"))
+                                em = src.GetColor(
+                                    "emissiveFactor");
+                            else if (src.HasProperty(
                                     "_EmissionColor"))
-                            {
-                                var em = src.GetColor(
+                                em = src.GetColor(
                                     "_EmissionColor");
-                                if (em.maxColorComponent
-                                        > 0.001f)
-                                {
-                                    mats[m].EnableKeyword(
-                                        "_EMISSION");
-                                    mats[m].SetColor(
-                                        "_EmissionColor", em);
-                                    if (src.HasProperty(
-                                            "_EmissionMap"))
-                                        mats[m].SetTexture(
-                                            "_EmissionMap",
-                                            src.GetTexture(
-                                                "_EmissionMap"));
-                                }
+                            if (src.HasProperty(
+                                    "emissiveTexture"))
+                                emTex = src.GetTexture(
+                                    "emissiveTexture");
+                            else if (src.HasProperty(
+                                    "_EmissionMap"))
+                                emTex = src.GetTexture(
+                                    "_EmissionMap");
+                            if (em.maxColorComponent
+                                    > 0.001f)
+                            {
+                                mats[m].EnableKeyword(
+                                    "_EMISSION");
+                                mats[m].SetColor(
+                                    "_EmissionColor", em);
+                                if (emTex != null)
+                                    mats[m].SetTexture(
+                                        "_EmissionMap",
+                                        emTex);
                             }
+                            if (src.HasProperty(
+                                    "roughnessFactor"))
+                                smooth = Mathf.Clamp(
+                                    1f - src.GetFloat(
+                                        "roughnessFactor"),
+                                    0f, 0.3f);
+                            else if (src.HasProperty(
+                                    "_Smoothness"))
+                                smooth = Mathf.Clamp(
+                                    src.GetFloat(
+                                        "_Smoothness"),
+                                    0f, 0.3f);
+                            if (src.HasProperty(
+                                    "metallicFactor"))
+                                metal = Mathf.Clamp(
+                                    src.GetFloat(
+                                        "metallicFactor"),
+                                    0f, 0.6f);
+                            else if (src.HasProperty(
+                                    "_Metallic"))
+                                metal = Mathf.Clamp(
+                                    src.GetFloat(
+                                        "_Metallic"),
+                                    0f, 0.6f);
                         }
                         if (baseTex != null)
                         {
@@ -5622,24 +5685,11 @@ namespace Elandrula
                             mats[m].SetTexture(
                                 "_BaseMap", baseTex);
                         }
-                        mats[m].color = src != null
-                            ? src.color : Color.white;
-                        // glTF roughness 0.9 -> the
-                        // source smoothness is 0.1
-                        mats[m].SetFloat("_Smoothness",
-                            src != null && src.HasProperty(
-                                "_Smoothness")
-                            ? Mathf.Clamp(
-                                src.GetFloat("_Smoothness"),
-                                0f, 0.3f)
-                            : 0.1f);
-                        mats[m].SetFloat("_Metallic",
-                            src != null && src.HasProperty(
-                                "_Metallic")
-                            ? Mathf.Clamp(
-                                src.GetFloat("_Metallic"),
-                                0f, 0.6f)
-                            : 0f);
+                        mats[m].color = baseCol;
+                        mats[m].SetFloat(
+                            "_Smoothness", smooth);
+                        mats[m].SetFloat(
+                            "_Metallic", metal);
                     }
                     rend.materials = mats;
                     var col = rend.GetComponent<Collider>();
@@ -6260,12 +6310,25 @@ namespace Elandrula
                         // taking "the first texture in
                         // any slot" risked wearing the
                         // metallic-roughness map as the
-                        // face. Take _BaseMap by name.
+                        // face. v0.6.72 audit: the
+                        // glTFast property is named
+                        // baseColorTexture, not
+                        // _BaseMap; v0.6.71 only got
+                        // the face via mainTexture's
+                        // first-texture fallback
+                        // (the metallic-roughness
+                        // map is second by luck).
                         var src = origMats[i];
                         Texture gtex = null;
                         if (src != null)
                         {
-                            if (src.HasProperty("_BaseMap"))
+                            if (src.HasProperty(
+                                    "baseColorTexture"))
+                                gtex = src.GetTexture(
+                                    "baseColorTexture");
+                            if (gtex == null
+                                && src.HasProperty(
+                                    "_BaseMap"))
                                 gtex = src.GetTexture(
                                     "_BaseMap");
                             if (gtex == null)
@@ -6281,7 +6344,11 @@ namespace Elandrula
                                 "_BaseMap", gtex);
                         }
                         mats[i].color = src != null
-                            ? src.color : Color.white;
+                            && src.HasProperty(
+                                "baseColorFactor")
+                            ? src.GetColor(
+                                "baseColorFactor")
+                            : Color.white;
                         mats[i].SetFloat(
                             "_Smoothness", 0.02f);
                         mats[i].SetFloat("_Metallic", 0f);
@@ -12650,12 +12717,23 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             if (Physics.CheckSphere(pos + Vector3.up * 1.1f,
                     0.45f, ~0, QueryTriggerInteraction.Ignore))
                 return false;
-            // v0.6.71 effects: skirt (y=0.35) and
-            // tilted head (y=1.75) checked too;
-            // one waist sphere let both clip wall
+            // v0.6.71 effects: skirt and tilted
+            // head (y=1.75) checked too; one
+            // waist sphere let both clip wall
             // corners the waist cleared. Radii
             // still fit a doorway centre (0.575m).
-            if (Physics.CheckSphere(pos + Vector3.up * 0.35f,
+            // v0.6.72 audit: the skirt sphere
+            // shipped at y=0.35 r=0.42, so its
+            // bottom (y=-0.07) overlapped the
+            // floor box (top y=0, collider kept)
+            // at EVERY candidate -- SpawnPosOk
+            // always failed and she could never
+            // spawn or reposition in v0.6.71.
+            // Centre y=0.46 keeps the same
+            // horizontal clearance against walls
+            // and shelves, bottom 0.04 above
+            // the floor.
+            if (Physics.CheckSphere(pos + Vector3.up * 0.46f,
                     0.42f, ~0, QueryTriggerInteraction.Ignore))
                 return false;
             if (Physics.CheckSphere(pos + Vector3.up * 1.75f,
