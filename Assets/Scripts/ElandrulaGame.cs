@@ -277,7 +277,7 @@ namespace Elandrula
         // pause / settings was hardcoded in three
         // places and could drift from the package;
         // read the package version, const fallback
-        const string AppVersionFallback = "0.6.76";
+        const string AppVersionFallback = "0.6.77";
         static string AppVersion()
         {
             string v = Application.version;
@@ -4977,9 +4977,20 @@ namespace Elandrula
                 // v0.6.61: 32m far-view radius plus
                 // the piece's own bounds radius, so
                 // a long wall segment culls by its
-                // whole span, not its centre
+                // whole span, not its centre.
+                // v0.6.77 audit: door hardware is
+                // kept unmerged but its cull point
+                // freezes at the closed-door spot;
+                // opened, the latch tongue/knob
+                // rosette swing up to ~1.65m from
+                // that spot, so the radius needs
+                // the swing allowance or hardware
+                // pops out ahead of its own panel
+                // (never culled) at the 32m line.
                 atmoRad.Add(32f
-                    + r.bounds.extents.magnitude);
+                    + r.bounds.extents.magnitude
+                    + (r.gameObject.name.StartsWith(
+                        "DoorHW") ? 1.7f : 0f));
                 atmoPosList.Add(r.transform.position);
             }
             int mergedGroups = 0, mergedPieces = 0;
@@ -5131,9 +5142,44 @@ namespace Elandrula
                 }
                 result.Add(mr);
                 // transparent whole-map groups are
-                // never distance-culled (see above)
-                atmoRad.Add(transGroup
-                    ? 999f : 32f + 9.2f); // v0.6.33
+                // never distance-culled (see above).
+                // v0.6.77 audit: the opaque radius
+                // was a flat 32+9.2 (cell half
+                // diagonal), but pieces join a cell
+                // by centre and long pieces reach
+                // past it -- simulated structural
+                // groups reach 11.1m from the cell
+                // centre (exit backdrop group),
+                // wall groups 10.3m, beam groups
+                // 10.7m, so a group only switched
+                // on with its farthest wall/beam
+                // ~30.1m from the player, popping
+                // in ~1.9m inside the 32m design
+                // line down long corridors. Size
+                // the radius from the merged
+                // bounds: 32 plus the farthest
+                // horizontal corner distance from
+                // the cell centre (9.2 floor).
+                float cullRad = 999f;
+                if (!transGroup)
+                {
+                    Vector3 cc = centres[kv.Key];
+                    Bounds mb = mr.bounds;
+                    float far = 9.2f;
+                    foreach (float bx in new[]
+                        { mb.min.x, mb.max.x })
+                    foreach (float bz in new[]
+                        { mb.min.z, mb.max.z })
+                    {
+                        float dx = bx - cc.x;
+                        float dz = bz - cc.z;
+                        float d = Mathf.Sqrt(
+                            dx * dx + dz * dz);
+                        if (d > far) far = d;
+                    }
+                    cullRad = 32f + far;
+                }
+                atmoRad.Add(cullRad);
                 atmoPosList.Add(centres[kv.Key]);
                 mergedGroups++;
                 mergedPieces += list.Count;

@@ -322,6 +322,67 @@ namespace Elandrula.EditorTools
             }
             Debug.Log("[ElandrulaSmoke] exitLockOk="
                 + exitLockOk);
+            // v0.6.77: merged opaque groups culled
+            // by a flat 32+9.2 radius from the cell
+            // centre, but long pieces reach 11.1m
+            // past it, so walls/beams popped in
+            // ~30.1m from the player instead of
+            // the 32m design line. Every cull
+            // radius must cover 32m plus the
+            // farthest horizontal bounds corner
+            // from its cull point (transparent
+            // whole-map groups carry 999).
+            bool cullRadOk = false;
+            if (game != null)
+            {
+                var rbf2 = System.Reflection
+                    .BindingFlags.NonPublic
+                    | System.Reflection.BindingFlags
+                        .Instance;
+                var gt2 = typeof(Elandrula
+                    .ElandrulaGame);
+                var rends = gt2.GetField("atmoRends",
+                    rbf2).GetValue(game) as System
+                    .Collections.Generic
+                    .List<Renderer>;
+                var posArr = gt2.GetField("atmoPos",
+                    rbf2).GetValue(game) as Vector3[];
+                var radArr = gt2.GetField(
+                    "atmoCullR", rbf2)
+                    .GetValue(game) as float[];
+                cullRadOk = rends != null
+                    && posArr != null
+                    && radArr != null
+                    && rends.Count == posArr.Length
+                    && rends.Count == radArr.Length
+                    && rends.Count > 100;
+                int cullBad = 0;
+                if (cullRadOk)
+                for (int i = 0; i < rends.Count; i++)
+                {
+                    if (rends[i] == null) continue;
+                    Bounds b = rends[i].bounds;
+                    float far = 0f;
+                    foreach (float bx in new[]
+                        { b.min.x, b.max.x })
+                    foreach (float bz in new[]
+                        { b.min.z, b.max.z })
+                    {
+                        float dx = bx - posArr[i].x;
+                        float dz = bz - posArr[i].z;
+                        float d = Mathf.Sqrt(
+                            dx * dx + dz * dz);
+                        if (d > far) far = d;
+                    }
+                    if (radArr[i] + 0.01f < 32f + far)
+                        cullBad++;
+                }
+                cullRadOk &= cullBad == 0;
+                Debug.Log("[ElandrulaSmoke] cullRadOk="
+                    + cullRadOk + " bad=" + cullBad
+                    + " rends=" + (rends != null
+                        ? rends.Count : -1));
+            }
             bool player = GameObject.Find("Player") != null;
             bool ghost = GameObject.Find("Ghost") != null;
             bool canvas = GameObject.Find("Canvas") != null;
@@ -348,6 +409,7 @@ namespace Elandrula.EditorTools
                     && bloodEdgeOk // v0.6.74: computed but never asserted
                     && spawnSpheresOk && west1RoomOk
                     && wallsMergedOk && exitLockOk
+                    && cullRadOk
                     && shelfCount == 0
                     ? 0 : 2);
         }
