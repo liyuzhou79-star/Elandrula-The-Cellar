@@ -212,7 +212,7 @@ namespace Elandrula
         // pause / settings was hardcoded in three
         // places and could drift from the package;
         // read the package version, const fallback
-        const string AppVersionFallback = "0.6.50";
+        const string AppVersionFallback = "0.6.51";
         static string AppVersion()
         {
             string v = Application.version;
@@ -277,7 +277,13 @@ namespace Elandrula
         bool lbActive, lbSeen, lbStung;
         float lbNextAt = -1f, lbStare, lbAge, lbSide, lbTilt, lbTiltDir = 1f;
         float lbSeenAt = -1f, lbScreamAt = -1f, veinFadeK;
-        Vector3 lbSpawnPos;
+        // v0.6.51 audit: gap start / spawn-fail retry
+        // gate / twitch phase / frozen glide vector /
+        // model-ready flag (see UpdateLookBack)
+        float lbGapStart, lbRetryUntil, lbTwPhase;
+        float lbGlideMax, lbGlideAdv;
+        Vector3 lbSpawnPos, lbGlideDir;
+        bool ghostReady;
         Vector3 ghostBaseScale = Vector3.one;
         float lbFade = -1f, playStart, swipeSpeed, prevYaw;
         AudioSource screamSrc, musicSrc, stepSrc, sfxSrc;
@@ -5081,6 +5087,7 @@ namespace Elandrula
                     if (col != null) Destroy(col);
                 }
                 ghostBaseScale = ghostModel.localScale;
+                ghostReady = true; // v0.6.51
                 if (state == State.Menu || state == State.Intro)
                     PlaceMenuGhost();
                 Debug.Log("[Elandrula] ghost loaded, h="
@@ -5100,6 +5107,7 @@ namespace Elandrula
                 cap.GetComponent<Renderer>().sharedMaterial =
                     new Material(darkMat);
                 Destroy(cap.GetComponent<Collider>());
+                ghostReady = true; // v0.6.51
                 Debug.LogError("[Elandrula] ghost model missing, "
                     + "capsule placeholder");
             }
@@ -7729,6 +7737,8 @@ namespace Elandrula
             if (pipeFlowSrc != null)
                 pipeFlowSrc.volume = 0f;
             lbNextAt = Time.time + UnityEngine.Random.Range(9f, 14f); // v0.6.36 user: slightly sooner
+            lbGapStart = Time.time; // v0.6.51
+            lbRetryUntil = 0f;
             // v0.6.1 menu drip / distant-event
             // one-shots must not tail into the run
             if (eventSrc != null) eventSrc.Stop();
@@ -8082,6 +8092,7 @@ namespace Elandrula
                 lbNextAt = Time.time
                     + UnityEngine.Random.Range(9f, 14f)
                     * gscale;
+                lbGapStart = Time.time; // v0.6.51
             }
             if (!ghostEnabled && lbActive)
             {
@@ -8288,13 +8299,23 @@ namespace Elandrula
                 deposited++;
                 PlaySfx(bookClip, 0.75f);
                 UpdateCount();
-                if (!lbActive)
+                // v0.6.51 audit: accelerating while she
+                // was switched off left lbNextAt as
+                // little as ~2.45s out, so switching
+                // her back on spawned her almost at
+                // once, bypassing the v0.6.45 re-arm
+                if (!lbActive && ghostEnabled)
                 {
                     float step = Mathf.Max(0.35f,
                         1f - 0.09f * deposited);
-                    lbNextAt = Mathf.Min(lbNextAt, Time.time
+                    float cand = Time.time
                         + UnityEngine.Random.Range(7f, 12f)
-                        * step);
+                        * step;
+                    if (cand < lbNextAt)
+                    {
+                        lbNextAt = cand;
+                        lbGapStart = Time.time;
+                    }
                 }
                 if (deposited >= BooksTotal)
                 {
@@ -10388,6 +10409,7 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             lbTilt = 0f;
             lbFade = -1f;
             lbSeenAt = -1f; lbScreamAt = -1f;
+            lbRetryUntil = 0f; lbTwPhase = 0f; // v0.6.51
             veinFadeK = 0f;
             flashSputterUntil = 0f;
             musicDuckUntil = 0f;
@@ -10434,6 +10456,8 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             float scale = Mathf.Max(0.35f, 1f - 0.09f * deposited);
             lbNextAt = Time.time
                 + UnityEngine.Random.Range(13f, 24f) * scale; // v0.6.36 user: slightly more often
+            lbGapStart = Time.time; // v0.6.51
+            lbRetryUntil = 0f;
         }
 
         void UpdateLookBack(float dt)
@@ -10468,10 +10492,27 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
 
             if (!lbActive)
             {
+                // v0.6.51 audit: the turning early
+                // window (6+books s) outgrew the
+                // book-shrunk gap (min 0.35x): from
+                // 6 books the window opened before
+                // the gap even started, so escaping
+                // and turning spawned her again with
+                // zero gap (5 books 64%, 4 books
+                // 24%). Turning may now pull her at
+                // most to the gap's midpoint. The
+                // spawn-fail retry gate also binds
+                // turning: before, a player turning
+                // in a corner retried 10 sphere+ray
+                // casts every frame instead of
+                // waiting out the 1.5s pity retry.
                 bool due = Time.time >= lbNextAt;
                 bool turning = turnRate > 55f
-                    && Time.time >= lbNextAt - (6f + deposited);
+                    && Time.time >= lbNextAt - (6f + deposited)
+                    && Time.time >= lbGapStart
+                        + 0.5f * (lbNextAt - lbGapStart);
                 if ((due || turning)
+                    && Time.time >= lbRetryUntil
                     && Time.time - playStart > 8f)
                     SpawnBehind();
                 return;
@@ -10491,8 +10532,17 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             // torso and arms move as one living mass)
             if (ghostModel != null)
             {
-                float tw = Time.time
-                    * (lbSeen ? 13f : 7f);
+                // v0.6.51 audit: phase was
+                // Time.time * (seen ? 13 : 7), so
+                // the seen frame jumped the phase
+                // to an unrelated value and head
+                // roll/lean/twist snapped by a
+                // median ~15deg (max ~34deg) on
+                // the jumpscare frame itself.
+                // Accumulate instead; rates and
+                // amplitudes unchanged.
+                lbTwPhase += dt * (lbSeen ? 13f : 7f);
+                float tw = lbTwPhase;
                 float snap = Mathf.Sin(tw)
                     + 0.45f * Mathf.Sin(tw * 2.7f);
                 float roll = lbSeen ? snap * 13f
@@ -10531,6 +10581,18 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 lbSeen = true;
                 lbSeenAt = Time.time;
                 lbSpawnPos = ghostT.position;
+                // v0.6.51 audit: freeze the glide
+                // direction and total here (below)
+                {
+                    Vector3 toMe0 = p - lbSpawnPos;
+                    toMe0.y = 0f;
+                    float d00 = toMe0.magnitude;
+                    lbGlideDir = d00 > 0.01f
+                        ? toMe0 / d00 : Vector3.zero;
+                    lbGlideMax = Mathf.Min(0.3f,
+                        Mathf.Max(0f, d00 - 0.95f));
+                    lbGlideAdv = 0f;
+                }
                 veinFadeK = 1f;
                 veinRoot.SetActive(true);
                 foreach (var img in veinImgs)
@@ -10567,15 +10629,31 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 // a teleport
                 float ak = Mathf.Clamp01(
                     (Time.time - lbSeenAt) / 1f);
-                Vector3 toMe = p - lbSpawnPos;
-                toMe.y = 0f;
-                float d0 = toMe.magnitude;
-                if (d0 > 0.95f)
+                // v0.6.51 audit: direction and cap
+                // were recomputed from the player's
+                // current position every frame, so
+                // strafing orbited her around the
+                // spawn point (into side walls) and
+                // walking at her made her retreat
+                // to hold 0.95m. Glide is now the
+                // frozen vector from the seen frame,
+                // monotonic, and a candidate that
+                // fails the not-in-wall sphere
+                // leaves her where she stands.
+                float adv = Mathf.Min(0.3f * ak,
+                    lbGlideMax);
+                if (adv > lbGlideAdv)
                 {
-                    float adv = Mathf.Min(0.3f * ak,
-                        d0 - 0.95f);
-                    ghostT.position = lbSpawnPos
-                        + toMe / d0 * adv;
+                    Vector3 cand = lbSpawnPos
+                        + lbGlideDir * adv;
+                    if (!Physics.CheckSphere(
+                            cand + Vector3.up * 1.1f,
+                            0.45f, ~0,
+                            QueryTriggerInteraction.Ignore))
+                    {
+                        ghostT.position = cand;
+                        lbGlideAdv = adv;
+                    }
                 }
                 // v0.6.38 blood creeps inward as the
                 // stare deepens + heartbeat pulse
@@ -10732,6 +10810,16 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
         void SpawnBehind()
         {
             if (!ghostEnabled) return;
+            // v0.6.51 audit: the model loads async;
+            // spawning before it (or its placeholder)
+            // is ready made an invisible encounter
+            // that still counted stare time
+            if (!ghostReady)
+            {
+                lbNextAt = Time.time + 1.5f;
+                lbRetryUntil = lbNextAt;
+                return;
+            }
             Vector3 p = playerT.position;
             for (int i = 0; i < 10; i++)
             {
@@ -10749,8 +10837,16 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 // never spawn her); values/logic unchanged
                 if (Mathf.Abs(pos.x) > 66f
                     || Mathf.Abs(pos.z) > 49f) continue;
+                // v0.6.51 audit: model half-width is
+                // 0.33m (measured per height band);
+                // the old 0.38 sphere left 5cm, but
+                // unseen roll sweeps the skirt to
+                // 0.42m and seen head/waist to
+                // 0.42m, so tight spawns clipped the
+                // wall. 0.45 still fits a doorway
+                // centre (0.575m clearance).
                 if (Physics.CheckSphere(pos + Vector3.up * 1.1f,
-                        0.38f, ~0, QueryTriggerInteraction.Ignore))
+                        0.45f, ~0, QueryTriggerInteraction.Ignore))
                     continue;
                 Vector3 eye = camT.position;
                 Vector3 target = pos + Vector3.up * 1.6f;
@@ -10760,6 +10856,27 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                         QueryTriggerInteraction.Ignore))
                     continue;
                 ghostT.position = pos;
+                // v0.6.51 audit: she rendered one
+                // frame with the previous encounter's
+                // facing/pose (side spawns sit at the
+                // screen edge); face the player in
+                // the unseen pose before activating
+                {
+                    Vector3 toP0 = p - pos; toP0.y = 0f;
+                    if (toP0.sqrMagnitude > 0.01f)
+                        ghostT.rotation =
+                            Quaternion.LookRotation(
+                                toP0.normalized,
+                                Vector3.up);
+                    if (ghostModel != null)
+                    {
+                        ghostModel.localRotation =
+                            Quaternion.Euler(2f,
+                                ghostYawOffset, 0f);
+                        ghostModel.localScale =
+                            ghostBaseScale;
+                    }
+                }
                 ghostT.gameObject.SetActive(true);
                 lbActive = true;
                 lbSeen = false;
@@ -10768,6 +10885,9 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 lbAge = 0f;
                 lbSide = 0f;
                 lbTilt = 0f;
+                lbTwPhase = 0f; // v0.6.51
+                lbSeenAt = -1f; lbScreamAt = -1f;
+                lbGlideMax = 0f; lbGlideAdv = 0f;
                 lbTiltDir = UnityEngine.Random.value < 0.5f
                     ? -1f : 1f;
                 // v0.2.8 omen rustle: barely-there
@@ -10787,6 +10907,7 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 return;
             }
             lbNextAt = Time.time + 1.5f; // v0.6.36 pity: spawn-fail retry 5->1.5s
+            lbRetryUntil = lbNextAt; // v0.6.51 turning cannot bypass
         }
 
         // v0.6.37: next of the three pre-cut
