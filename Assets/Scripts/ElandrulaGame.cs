@@ -896,6 +896,26 @@ namespace Elandrula
         // direction moves away (absolute value).
         // Thresholds (55/75/85deg, 170deg/s,
         // 1.2s side, 25% pull) unchanged.
+        // v0.6.110 audit: the per-axis rates
+        // were combined with Max, so in the
+        // side band (yaw offset ~70deg, pitch
+        // offset ~0) a vertical flick read
+        // the centred pitch axis at absolute
+        // value and counted as >170deg/s
+        // away -- ang still >55, the escape
+        // fired and she vanished while the
+        // view never turned away from her.
+        // A diagonal flick was the mirror
+        // error (130+130 combined ~184 read
+        // as 130, no escape, no pull
+        // weakening). Weight each axis by
+        // its share of the offset vector:
+        // the net rate at which the offset
+        // angle itself grows. Pure-axis
+        // flicks aligned with the offset are
+        // value-identical; dead-centre
+        // (offset under 0.5deg) any direction
+        // moves away, as before.
         static float AwayRate(float yawRate,
             float pitchRate, float yawToTarget,
             float pitchToTarget)
@@ -909,7 +929,17 @@ namespace Elandrula
                 ? Mathf.Abs(pitchRate)
                 : -Mathf.Sign(pitchToTarget)
                     * pitchRate;
-            return Mathf.Max(awayYaw, awayPitch);
+            float mag = Mathf.Sqrt(
+                yawToTarget * yawToTarget
+                + pitchToTarget * pitchToTarget);
+            if (mag < 0.5f)
+                return Mathf.Max(
+                    Mathf.Abs(yawRate),
+                    Mathf.Abs(pitchRate));
+            return (Mathf.Abs(yawToTarget)
+                    * awayYaw
+                + Mathf.Abs(pitchToTarget)
+                    * awayPitch) / mag;
         }
         // v0.6.104: mirror of AwayRate for the
         // side timer -- how fast the player is
@@ -917,6 +947,9 @@ namespace Elandrula
         // either offset axis (a centred axis
         // contributes nothing). The timer
         // holds while this beats the away rate.
+        // v0.6.110: same offset weighting as
+        // AwayRate, so the hold verdict reads
+        // the net turn, not the faster axis.
         static float TowardRate(float yawRate,
             float pitchRate, float yawToTarget,
             float pitchToTarget)
@@ -930,7 +963,14 @@ namespace Elandrula
                 ? 0f
                 : Mathf.Sign(pitchToTarget)
                     * pitchRate;
-            return Mathf.Max(towardYaw, towardPitch);
+            float mag = Mathf.Sqrt(
+                yawToTarget * yawToTarget
+                + pitchToTarget * pitchToTarget);
+            if (mag < 0.5f) return 0f;
+            return (Mathf.Abs(yawToTarget)
+                    * towardYaw
+                + Mathf.Abs(pitchToTarget)
+                    * towardPitch) / mag;
         }
         // v0.6.101 audit: occlusion treated
         // any wall crossing within 0.648m of
@@ -1143,7 +1183,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.109";
+        const string AppVersionFallback = "0.6.110";
         static string AppVersion()
         {
             string v = Application.version;

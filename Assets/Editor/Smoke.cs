@@ -1642,24 +1642,39 @@ namespace Elandrula.EditorTools
                 awaySwipeOk = mA != null
                     // she is +60 yaw away, whipping
                     // toward her (+200) is not escape
-                    && A(200f, 0f, 60f, 0f) == 0f
+                    // (v0.6.110: net rate, signed)
+                    && A(200f, 0f, 60f, 0f) == -200f
                     // whipping away (-200) is
                     && A(-200f, 0f, 60f, 0f) == 200f
                     // mirrored side
-                    && A(-200f, 0f, -60f, 0f) == 0f
+                    && A(-200f, 0f, -60f, 0f) == -200f
                     && A(200f, 0f, -60f, 0f) == 200f
                     // pitch: face below centre
                     // (pitchToTarget +30), flicking
                     // down toward her is not away,
                     // flicking up away is
-                    && A(0f, 200f, 0f, 30f) == 0f
+                    && A(0f, 200f, 0f, 30f) == -200f
                     && A(0f, -200f, 0f, 30f) == 200f
-                    // centred yaw, ang from pitch:
-                    // either yaw turn moves away
-                    && A(200f, 0f, 0f, 60f) == 200f
-                    && A(-200f, 0f, 0f, 60f) == 200f
-                    // slow turn back: no away rate
-                    && A(30f, 0f, 60f, 0f) == 0f
+                    // v0.6.110: centred yaw, ang
+                    // from pitch -- a yaw turn does
+                    // not grow the offset angle
+                    && A(200f, 0f, 0f, 60f) == 0f
+                    && A(-200f, 0f, 0f, 60f) == 0f
+                    // v0.6.110: side band (yaw
+                    // offset 70, pitch centred), a
+                    // vertical flick either way is
+                    // not turning away from her
+                    && A(0f, 250f, 70f, 0f) == 0f
+                    && A(0f, -250f, 70f, 0f) == 0f
+                    // v0.6.110: diagonal flick
+                    // counts its combined rate
+                    && A(-130f, -130f, 40f, 40f)
+                        > 170f
+                    // dead centre: any flick away
+                    && A(200f, 0f, 0f, 0f) == 200f
+                    && A(0f, -200f, 0f, 0f) == 200f
+                    // slow turn back: negative
+                    && A(30f, 0f, 60f, 0f) == -30f
                     // still: zero
                     && A(0f, 0f, 60f, 30f) == 0f;
                 var mT = gtQ.GetMethod("TowardRate",
@@ -1676,9 +1691,13 @@ namespace Elandrula.EditorTools
                     // turning back toward her
                     && T(30f, 0f, 60f, 0f) == 30f
                     && T(0f, -45f, 0f, -30f) == 45f
-                    // turning away / centred: none
-                    && T(-30f, 0f, 60f, 0f) == 0f
-                    && T(200f, 0f, 0f, 60f) == 0f;
+                    // turning away: negative net
+                    // (v0.6.110); centred axis: none
+                    && T(-30f, 0f, 60f, 0f) == -30f
+                    && T(200f, 0f, 0f, 60f) == 0f
+                    // side-band vertical flick is
+                    // neither toward nor away
+                    && T(0f, 250f, 70f, 0f) == 0f;
                 Debug.Log("[ElandrulaSmoke] "
                     + "awaySwipeOk=" + awaySwipeOk);
             }
