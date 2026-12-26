@@ -277,7 +277,7 @@ namespace Elandrula
         // pause / settings was hardcoded in three
         // places and could drift from the package;
         // read the package version, const fallback
-        const string AppVersionFallback = "0.6.70";
+        const string AppVersionFallback = "0.6.71";
         static string AppVersion()
         {
             string v = Application.version;
@@ -1315,6 +1315,13 @@ namespace Elandrula
             tex.anisoLevel = 8; // v0.6.3 perf
             var m = new Material(Shader.Find(
                 "Universal Render Pipeline/Lit"));
+            // v0.6.71 audit: wall/floor/ceil base
+            // materials never got a name (unlike
+            // DoorPbrMat and the regional/trim
+            // clones), so all three shared one
+            // default name -- and TiledMat keyed
+            // its cache by name (see there)
+            m.name = name + "Pbr";
             m.SetTexture("_BaseMap", tex);
             m.color = tint;
             var nor = Resources.Load<Texture2D>(
@@ -1413,11 +1420,11 @@ namespace Elandrula
             // across frames under the intro
             // v0.2.0 2048 PBR (normal+roughness)
             wallMat = PbrMat("wall",
-                    new Color(0.62f, 0.63f, 0.60f), 0.85f, 0.05f) // v0.6.5 gen-1 matte
+                    new Color(0.62f, 0.63f, 0.60f), 0.75f, 0.05f) // v0.6.71 effects: normal 0.85->0.75 // v0.6.5 gen-1 matte
                 ?? ResMat("Wall", 2f);
             yield return null; // v0.6.6 slice
             floorMat = PbrMat("floor",
-                    new Color(0.46f, 0.48f, 0.46f), 0.7f, 0.05f) // v0.6.5
+                    new Color(0.46f, 0.48f, 0.46f), 0.62f, 0.05f) // v0.6.71 effects: normal 0.7->0.62 // v0.6.5
                 ?? ResMat("Floor", 10f);
             yield return null; // v0.6.6 slice
             ceilMat = PbrMat("ceiling",
@@ -1514,7 +1521,22 @@ namespace Elandrula
             float v = flat ? scale.z / tile : scale.y / tile;
             u = Mathf.Max(0.25f, Mathf.Round(u * 2f) / 2f);
             v = Mathf.Max(0.25f, Mathf.Round(v * 2f) / 2f);
-            string key = mat.name + u + "x" + v;
+            // v0.6.71 audit: the key was mat.name
+            // + u + "x" + v, but the unnamed
+            // wall/floor/ceil base materials all
+            // shared one default name, so equal
+            // tiling sizes collided across
+            // materials: the 138x102 ceiling hit
+            // the floor clone cached just before
+            // it (whole-map ceiling wore the
+            // floor texture at the floor tint,
+            // ~1.8x the designed ceiling tint),
+            // and the exit stone step (floor,
+            // u=v=0.5) hit a south lintel's wall
+            // clone. Key by instance identity,
+            // same as the MergeAtmosphere groups.
+            string key = mat.GetInstanceID()
+                + "," + u + "x" + v;
             Material m;
             if (tileCache.TryGetValue(key, out m)) return m;
             m = new Material(mat);
@@ -2763,12 +2785,16 @@ namespace Elandrula
             // v0.2.4 stain tint per region: west greener
             // and heavier, east warmer and fainter
             var stainRegionMats = new List<Material>[4];
+            // v0.6.71 effects: stain alpha
+            // 0.72-0.95 read as stickers under
+            // the spot; 0.58-0.78 keeps the
+            // regional damp order (west wettest)
             var stainTints = new[]
             {
-                new Color(0.55f, 0.58f, 0.50f, 0.9f),
-                new Color(0.42f, 0.58f, 0.44f, 0.95f),
-                new Color(0.46f, 0.52f, 0.60f, 0.9f),
-                new Color(0.62f, 0.54f, 0.44f, 0.72f),
+                new Color(0.55f, 0.58f, 0.50f, 0.70f),
+                new Color(0.42f, 0.58f, 0.44f, 0.78f),
+                new Color(0.46f, 0.52f, 0.60f, 0.70f),
+                new Color(0.62f, 0.54f, 0.44f, 0.58f),
             };
             for (int ri = 0; ri < 4; ri++)
             {
@@ -2830,9 +2856,9 @@ namespace Elandrula
                             false);
                         Vector3 pos = horiz
                             ? new Vector3(at, y,
-                                sg[1] + side * 0.14f)
+                                sg[1] + side * 0.132f)
                             : new Vector3(sg[0]
-                                + side * 0.14f, y, at);
+                                + side * 0.132f, y, at);
                         quad.transform.position = pos;
                         float flip = rng.NextDouble() < 0.5
                             ? -1f : 1f;
@@ -2923,7 +2949,7 @@ namespace Elandrula
                         "Universal Render Pipeline/Lit"));
                     beamShadowMat.SetTexture("_BaseMap", stex);
                     beamShadowMat.color =
-                        new Color(0.02f, 0.02f, 0.02f, 0.82f);
+                        new Color(0.02f, 0.02f, 0.02f, 0.65f); // v0.6.71 effects: beam shadow 0.82->0.65
                     beamShadowMat.SetFloat("_Smoothness", 0f);
                     beamShadowMat.SetFloat("_Surface", 1f);
                     beamShadowMat.SetInt("_SrcBlend",
@@ -3089,8 +3115,8 @@ namespace Elandrula
                         false);
                     quad.transform.position = horiz
                         ? new Vector3(at, y,
-                            sg[1] + side * 0.145f)
-                        : new Vector3(sg[0] + side * 0.145f,
+                            sg[1] + side * 0.134f)
+                        : new Vector3(sg[0] + side * 0.134f,
                             y, at);
                     float flip = rng.NextDouble() < 0.5
                         ? -1f : 1f;
@@ -3154,9 +3180,9 @@ namespace Elandrula
                     nail.transform.position = horiz
                         ? new Vector3(na, hy + 0.22f
                             - ni * 0.05f,
-                            sg[1] + side * 0.135f)
+                            sg[1] + side * 0.132f)
                         : new Vector3(
-                            sg[0] + side * 0.135f,
+                            sg[0] + side * 0.132f,
                             hy + 0.22f - ni * 0.05f, na);
                     nail.transform.localScale =
                         new Vector3(0.05f, 0.05f, 1f);
@@ -3212,9 +3238,9 @@ namespace Elandrula
                             false);
                         quad.transform.position = horiz
                             ? new Vector3(endAt, 0.42f,
-                                sg[1] + side * 0.14f)
+                                sg[1] + side * 0.132f)
                             : new Vector3(
-                                sg[0] + side * 0.14f,
+                                sg[0] + side * 0.132f,
                                 0.42f, endAt);
                         quad.transform.localScale =
                             new Vector3(0.85f, 0.85f, 1f);
@@ -3599,9 +3625,9 @@ namespace Elandrula
                                 false);
                             sq.transform.position = dh
                                 ? new Vector3(dx + off, 1.3f,
-                                    dz + side * 0.14f)
+                                    dz + side * 0.132f)
                                 : new Vector3(
-                                    dx + side * 0.14f, 1.3f,
+                                    dx + side * 0.132f, 1.3f,
                                     dz + off);
                             sq.transform.rotation = dh
                                 ? Quaternion.Euler(0f,
@@ -3626,8 +3652,8 @@ namespace Elandrula
                             false);
                         wq.transform.position = dh
                             ? new Vector3(dx + off, 0.45f,
-                                dz + side * 0.145f)
-                            : new Vector3(dx + side * 0.145f,
+                                dz + side * 0.134f)
+                            : new Vector3(dx + side * 0.134f,
                                 0.45f, dz + off);
                         wq.transform.rotation = dh
                             ? Quaternion.Euler(0f,
@@ -3778,8 +3804,11 @@ namespace Elandrula
                 foreach (var sm in stainMats)
                 {
                     var cm = new Material(sm);
+                    // v0.6.71 effects: dust band
+                    // alpha 0.55->0.30 (was a black
+                    // sticker strip along the wall)
                     cm.color = new Color(0.10f, 0.09f,
-                        0.07f, 0.55f);
+                        0.07f, 0.30f);
                     cm.SetFloat("_Smoothness", 0f);
                     cm.renderQueue = 2998;
                     dustBandMats.Add(cm);
@@ -3798,7 +3827,7 @@ namespace Elandrula
                     float len = a2 - a1;
                     if (len < 4f) continue;
                     if (rng.NextDouble() < 0.45) continue;
-                    float bl = Mathf.Min(len * 0.7f, 5f);
+                    float bl = Mathf.Min(len * 0.55f, 3.5f); // v0.6.71 effects: band width cap 5->3.5m
                     float at = (a1 + a2) / 2f
                         + ((float)rng.NextDouble() - 0.5f)
                             * (len - bl) * 0.6f;
@@ -3819,14 +3848,17 @@ namespace Elandrula
                         quad.name = "CornerDustBand";
                         quad.transform.SetParent(transform,
                             false);
+                        // v0.6.71 effects: band
+                        // height 0.38->0.24, 6.5mm
+                        // off the wall face
                         quad.transform.position = horiz
-                            ? new Vector3(at, 0.19f,
-                                sg[1] + side * 0.135f)
+                            ? new Vector3(at, 0.12f,
+                                sg[1] + side * 0.1315f)
                             : new Vector3(
-                                sg[0] + side * 0.135f,
-                                0.19f, at);
+                                sg[0] + side * 0.1315f,
+                                0.12f, at);
                         quad.transform.localScale =
-                            new Vector3(bl, 0.38f, 1f);
+                            new Vector3(bl, 0.24f, 1f);
                         quad.transform.rotation = horiz
                             ? Quaternion.Euler(0f,
                                 side > 0f ? 0f : 180f, 0f)
@@ -3959,9 +3991,9 @@ namespace Elandrula
                                 transform, false);
                             quad.transform.position = horiz
                                 ? new Vector3(at, h * 0.5f,
-                                    sg[1] + side * 0.148f)
+                                    sg[1] + side * 0.135f)
                                 : new Vector3(
-                                    sg[0] + side * 0.148f,
+                                    sg[0] + side * 0.135f,
                                     h * 0.5f, at);
                             float flip =
                                 rng.NextDouble() < 0.5
@@ -5478,8 +5510,18 @@ namespace Elandrula
             }
         }
 
+        // v0.6.71 effects: GLB materials mapped
+        // by glTF semantics. All nine prop models
+        // carry one BaseColor texture, metallic
+        // 0, roughness 0.9 and NO emissive; the
+        // old code also wrote the texture into
+        // _EmissionMap at 0.22/0.12, so books,
+        // keys, hooks, shelves and the exit door
+        // glowed by themselves in the dark.
+        // Emission now only opens when the source
+        // material itself is emissive (none are).
         async System.Threading.Tasks.Task<GameObject>
-            LoadTemplateRaw(string name, float emission)
+            LoadTemplateRaw(string name)
         {
             try
             {
@@ -5515,39 +5557,89 @@ namespace Elandrula
                     var mats = new Material[origMats.Length];
                     for (int m = 0; m < mats.Length; m++)
                     {
-                        Texture tex = null;
                         var src = origMats[m];
-                        if (src != null)
-                        {
-                            foreach (var pn in src
-                                .GetTexturePropertyNames())
-                            {
-                                var t = src.GetTexture(pn);
-                                if (t != null)
-                                { tex = t; break; }
-                            }
-                            if (tex == null)
-                                tex = src.mainTexture;
-                        }
                         mats[m] = new Material(Shader.Find(
                             "Universal Render Pipeline/Lit"));
-                        if (tex != null)
+                        mats[m].name = name + "Mat";
+                        Texture baseTex = null;
+                        if (src != null)
                         {
-                            mats[m].SetTexture(
-                                "_BaseMap", tex);
-                            mats[m].EnableKeyword(
-                                "_EMISSION");
-                            mats[m].SetTexture(
-                                "_EmissionMap", tex);
-                            mats[m].SetColor(
-                                "_EmissionColor",
-                                new Color(emission,
-                                    emission, emission));
+                            if (src.HasProperty("_BaseMap"))
+                                baseTex = src.GetTexture(
+                                    "_BaseMap");
+                            if (baseTex == null)
+                                baseTex = src.mainTexture;
+                            if (src.HasProperty("_BumpMap"))
+                            {
+                                var bump = src.GetTexture(
+                                    "_BumpMap");
+                                if (bump != null)
+                                {
+                                    mats[m].SetTexture(
+                                        "_BumpMap", bump);
+                                    mats[m].EnableKeyword(
+                                        "_NORMALMAP");
+                                }
+                            }
+                            if (src.HasProperty(
+                                    "_MetallicGlossMap"))
+                            {
+                                var mg = src.GetTexture(
+                                    "_MetallicGlossMap");
+                                if (mg != null)
+                                {
+                                    mats[m].SetTexture(
+                                        "_MetallicGlossMap",
+                                        mg);
+                                    mats[m].EnableKeyword(
+                                        "_METALLICSPECGLOSSMAP");
+                                }
+                            }
+                            if (src.HasProperty(
+                                    "_EmissionColor"))
+                            {
+                                var em = src.GetColor(
+                                    "_EmissionColor");
+                                if (em.maxColorComponent
+                                        > 0.001f)
+                                {
+                                    mats[m].EnableKeyword(
+                                        "_EMISSION");
+                                    mats[m].SetColor(
+                                        "_EmissionColor", em);
+                                    if (src.HasProperty(
+                                            "_EmissionMap"))
+                                        mats[m].SetTexture(
+                                            "_EmissionMap",
+                                            src.GetTexture(
+                                                "_EmissionMap"));
+                                }
+                            }
                         }
-                        mats[m].color = Color.white;
-                        mats[m].SetFloat(
-                            "_Smoothness", 0.15f);
-                        mats[m].SetFloat("_Metallic", 0f);
+                        if (baseTex != null)
+                        {
+                            baseTex.anisoLevel = 8;
+                            mats[m].SetTexture(
+                                "_BaseMap", baseTex);
+                        }
+                        mats[m].color = src != null
+                            ? src.color : Color.white;
+                        // glTF roughness 0.9 -> the
+                        // source smoothness is 0.1
+                        mats[m].SetFloat("_Smoothness",
+                            src != null && src.HasProperty(
+                                "_Smoothness")
+                            ? Mathf.Clamp(
+                                src.GetFloat("_Smoothness"),
+                                0f, 0.3f)
+                            : 0.1f);
+                        mats[m].SetFloat("_Metallic",
+                            src != null && src.HasProperty(
+                                "_Metallic")
+                            ? Mathf.Clamp(
+                                src.GetFloat("_Metallic"),
+                                0f, 0.6f)
+                            : 0f);
                     }
                     rend.materials = mats;
                     var col = rend.GetComponent<Collider>();
@@ -5602,13 +5694,13 @@ namespace Elandrula
         async void LoadBookKeyModels()
         {
             var bookEye = await LoadTemplateRaw(
-                "BookEye", 0.22f);
+                "BookEye");
             var bookCross = await LoadTemplateRaw(
-                "BookCross", 0.22f);
+                "BookCross");
             var keyOct = await LoadTemplateRaw(
-                "KeyOct", 0.22f);
+                "KeyOct");
             var keyTre = await LoadTemplateRaw(
-                "KeyTre", 0.22f);
+                "KeyTre");
             var bookT = new[] { bookEye, bookCross };
             var keyT = new[] { keyOct, keyTre };
             for (int i = 0; i < books.Count; i++)
@@ -5639,7 +5731,7 @@ namespace Elandrula
             // keys then hang in front of the hook
             // tip instead of flat on the wall
             var hookT = await LoadTemplateRaw(
-                "Hook", 0.22f);
+                "Hook");
             if (hookT != null)
             {
                 for (int i = 0; i < hooks.Count; i++)
@@ -5653,7 +5745,7 @@ namespace Elandrula
             // v0.6.65 bookshelves (closed generated
             // body, front texture shows the shelves)
             var shelfT = await LoadTemplateRaw(
-                "Shelf", 0.12f);
+                "Shelf");
             if (shelfT != null)
             {
                 var scene = shelfT.transform
@@ -5685,11 +5777,11 @@ namespace Elandrula
             // untouched. All three parts share the
             // full-model scale/centre.
             var exitFrame = await LoadTemplateRaw(
-                "ExitFrame", 0.12f);
+                "ExitFrame");
             var exitL = await LoadTemplateRaw(
-                "ExitLeafL", 0.12f);
+                "ExitLeafL");
             var exitR = await LoadTemplateRaw(
-                "ExitLeafR", 0.12f);
+                "ExitLeafR");
             if (exitFrame != null && exitL != null
                 && exitR != null && exitDoor != null
                 && exitDoor.pivot2 != null)
@@ -5898,8 +5990,18 @@ namespace Elandrula
                 new Vector3(0.19f, -0.19f, 0.34f); // v0.6.4 shorter/thinner
             heldFlashT.localRotation =
                 Quaternion.Euler(4f, -6f, 0f);
-            Material iron = ironMat != null
-                ? ironMat : darkMat;
+            // v0.6.71 effects: own tube material
+            // (was the shared door-iron PBR at
+            // metallic 1, read as white plastic
+            // under the spot); 0.45/0.25 keeps a
+            // metal read without the blow-out
+            Material iron = new Material(
+                ironMat != null ? ironMat : darkMat);
+            iron.name = "HeldTubeMat";
+            iron.color = new Color(0.38f, 0.36f,
+                0.34f);
+            iron.SetFloat("_Metallic", 0.45f);
+            iron.SetFloat("_Smoothness", 0.25f);
             // tube along +Z (cylinder axis is Y)
             var tube = GameObject.CreatePrimitive(
                 PrimitiveType.Cylinder);
@@ -5954,8 +6056,11 @@ namespace Elandrula
             // glass when off (synced every frame)
             heldLensMat = new Material(Shader.Find(
                 "Universal Render Pipeline/Lit"));
-            heldLensMat.color = new Color(0.9f, 0.85f, 0.7f);
-            heldLensMat.SetFloat("_Smoothness", 0.6f);
+            // v0.6.71 effects: lens base darker
+            // and matte-er; emission peak capped
+            // in the flash update (2.2 -> 0.6)
+            heldLensMat.color = new Color(0.55f, 0.5f, 0.4f);
+            heldLensMat.SetFloat("_Smoothness", 0.35f);
             heldLensMat.EnableKeyword("_EMISSION");
             var lens = GameObject.CreatePrimitive(
                 PrimitiveType.Cylinder);
@@ -6146,22 +6251,23 @@ namespace Elandrula
                     for (int i = 0; i < mats.Length; i++)
                     {
                         // v0.6.5: glTFast PBR material had
-                        // metallic=1 and its texture was
-                        // not in _BaseMap (device menu
-                        // face invisible). Rebuild as
-                        // plain URP Lit matte with the
-                        // texture from any slot it used.
+                        // metallic=1 (device menu face
+                        // invisible). Rebuild as plain
+                        // URP Lit matte. v0.6.71 effects:
+                        // the GLB carries BaseColor +
+                        // metallic-roughness textures,
+                        // emissive black, no normal;
+                        // taking "the first texture in
+                        // any slot" risked wearing the
+                        // metallic-roughness map as the
+                        // face. Take _BaseMap by name.
                         var src = origMats[i];
                         Texture gtex = null;
                         if (src != null)
                         {
-                            foreach (var pn in src
-                                .GetTexturePropertyNames())
-                            {
-                                var t = src.GetTexture(pn);
-                                if (t != null)
-                                { gtex = t; break; }
-                            }
+                            if (src.HasProperty("_BaseMap"))
+                                gtex = src.GetTexture(
+                                    "_BaseMap");
                             if (gtex == null)
                                 gtex = src.mainTexture;
                         }
@@ -6169,10 +6275,15 @@ namespace Elandrula
                             "Universal Render Pipeline/Lit"));
                         mats[i].name = "GhostMatte";
                         if (gtex != null)
+                        {
+                            gtex.anisoLevel = 8;
                             mats[i].SetTexture(
                                 "_BaseMap", gtex);
-                        mats[i].color = Color.white;
-                        mats[i].SetFloat("_Smoothness", 0f);
+                        }
+                        mats[i].color = src != null
+                            ? src.color : Color.white;
+                        mats[i].SetFloat(
+                            "_Smoothness", 0.02f);
                         mats[i].SetFloat("_Metallic", 0f);
                         Debug.Log("[Elandrula] ghost mat tex="
                             + (gtex != null
@@ -8023,8 +8134,10 @@ namespace Elandrula
             var handFont = Resources.Load<Font>("UI/scrawling");
             enFont = handFont;
             cnFont = Resources.Load<Font>("UI/longcang");
+            // v0.6.71 effects: HUD quieter
+            // (66px/0.95 -> 56px/0.88)
             countText = MakeText(hudRoot.transform, "Books  0 / 8",
-                66, new Color(0.95f, 0.94f, 0.92f, 0.95f));
+                56, new Color(0.95f, 0.94f, 0.92f, 0.88f));
             if (handFont != null) countText.font = handFont;
             var crt = countText.rectTransform;
             crt.anchorMin = crt.anchorMax = new Vector2(0.5f, 1f);
@@ -8049,14 +8162,14 @@ namespace Elandrula
             gearBtn.onClick.AddListener(TogglePause);
             // yellow key + count, top right
             var keyImg = MakePanel(hudRoot.transform,
-                new Color(1f, 1f, 1f, 0.95f));
+                new Color(1f, 1f, 1f, 0.85f)); // v0.6.71 effects
             keyImg.sprite = UiSprite("UI/key");
             var krt = keyImg.rectTransform;
             krt.anchorMin = krt.anchorMax = new Vector2(1f, 1f);
             krt.anchoredPosition = new Vector2(-196f, -104f);
             krt.sizeDelta = new Vector2(104f, 104f);
-            keyText = MakeText(hudRoot.transform, "0", 66,
-                new Color(0.95f, 0.94f, 0.92f, 0.95f),
+            keyText = MakeText(hudRoot.transform, "0", 56,
+                new Color(0.95f, 0.94f, 0.92f, 0.88f),
                 TextAnchor.MiddleLeft);
             if (handFont != null) keyText.font = handFont;
             var ktrt = keyText.rectTransform;
@@ -8064,7 +8177,7 @@ namespace Elandrula
             ktrt.anchoredPosition = new Vector2(-96f, -104f);
             ktrt.sizeDelta = new Vector2(110f, 96f);
             fpsText = MakeText(hudRoot.transform, "", 30,
-                new Color(0.8f, 0.8f, 0.8f, 0.75f),
+                new Color(0.8f, 0.8f, 0.8f, 0.45f), // v0.6.71 effects
                 TextAnchor.MiddleLeft);
             // v0.6.15 audit: created empty, never got
             // the hand font; FPS digits rendered in
@@ -9873,8 +9986,12 @@ namespace Elandrula
                 {
                     if (lowFpsFor > 1.2f && renderScale > 0.70f)
                     {
+                        // v0.6.71 effects: step
+                        // down 0.05 not 0.10, the
+                        // clarity jump was visible;
+                        // 0.70 floor unchanged
                         renderScale = Mathf.Max(0.70f,
-                            renderScale - 0.10f);
+                            renderScale - 0.05f);
                         urp.renderScale = renderScale;
                         lowFpsFor = 0f;
                     }
@@ -10439,7 +10556,7 @@ namespace Elandrula
                     // standing still with the lamp
                     // steady; threshold like the
                     // breath-mist alpha write
-                    float lensK = 2.2f * flashEff
+                    float lensK = 0.6f * flashEff // v0.6.71 effects: lens emission peak 2.2->0.6, no white blob
                         * sputterK;
                     if (heldLensMat != null
                         && Mathf.Abs(lensK
@@ -12192,6 +12309,11 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                     if (!Physics.CheckSphere(
                             cand + Vector3.up * 1.1f,
                             0.45f, ~0,
+                            QueryTriggerInteraction.Ignore)
+                        // v0.6.71 effects: head too
+                        && !Physics.CheckSphere(
+                            cand + Vector3.up * 1.75f,
+                            0.38f, ~0,
                             QueryTriggerInteraction.Ignore))
                     {
                         ghostT.position = cand;
@@ -12527,6 +12649,17 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             // centre (0.575m clearance).
             if (Physics.CheckSphere(pos + Vector3.up * 1.1f,
                     0.45f, ~0, QueryTriggerInteraction.Ignore))
+                return false;
+            // v0.6.71 effects: skirt (y=0.35) and
+            // tilted head (y=1.75) checked too;
+            // one waist sphere let both clip wall
+            // corners the waist cleared. Radii
+            // still fit a doorway centre (0.575m).
+            if (Physics.CheckSphere(pos + Vector3.up * 0.35f,
+                    0.42f, ~0, QueryTriggerInteraction.Ignore))
+                return false;
+            if (Physics.CheckSphere(pos + Vector3.up * 1.75f,
+                    0.38f, ~0, QueryTriggerInteraction.Ignore))
                 return false;
             Vector3 eye = camT.position;
             Vector3 target = pos + Vector3.up * 1.6f;

@@ -229,7 +229,7 @@ namespace Elandrula.EditorTools
             EditorApplication.isPlaying = false;
             EditorApplication.Exit(
                 menuVisible && player && ghost && canvas
-                    && doors == 29 && books == 0
+                    && doors == 29 && books == 14 // v0.6.71: PlaceBooks builds 14 active books at boot; ==0 always failed
                     && stains > 40 && merged > 20
                     && musicPlaying && wordBtns >= 4
                     && titleFont.Contains("Scrawling")
