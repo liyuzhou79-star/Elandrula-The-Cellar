@@ -179,7 +179,7 @@ namespace Elandrula
         // pause / settings was hardcoded in three
         // places and could drift from the package;
         // read the package version, const fallback
-        const string AppVersionFallback = "0.6.44";
+        const string AppVersionFallback = "0.6.45";
         static string AppVersion()
         {
             string v = Application.version;
@@ -331,6 +331,7 @@ namespace Elandrula
         // to far door sounds, corner ghost-state line
         Text menuTitleText;
         RectTransform menuBgRt;
+        Text bootLoadText; // v0.6.45 restart build cover
         float menuTitleFlickerUntil;
         // v0.5.1 menu dust/fog: cold motes drifting
         // in the menu corridor light + slow fog
@@ -841,7 +842,16 @@ namespace Elandrula
                 introElapsed = 0f;
                 StartCoroutine(IntroRoutine());
             }
-            else state = State.Menu;
+            else
+            {
+                state = State.Menu;
+                // v0.6.45 restart path: no intro
+                // cover, show the loading line
+                // while BootRoutine builds
+                if (bootLoadText != null)
+                    bootLoadText.gameObject
+                        .SetActive(true);
+            }
             StartCoroutine(BootRoutine());
 #if UNITY_EDITOR
             if (Array.IndexOf(Environment.GetCommandLineArgs(),
@@ -6444,7 +6454,9 @@ namespace Elandrula
             ol.effectDistance = new Vector2(2f, -2f);
             var baseCol = t.color;
             var hotCol = new Color(1f, 0.24f, 0.16f);
-            if (parent == menuRoot.transform)
+            if (menuRoot != null
+                && (parent == menuRoot.transform
+                    || parent.IsChildOf(menuRoot.transform)))
             {
                 // v0.6.41 words already in bg image:
                 // transparent hotspot, faint press glow
@@ -6900,24 +6912,50 @@ namespace Elandrula
             var ssh = subtitle.gameObject.AddComponent<Shadow>();
             ssh.effectColor = new Color(0f, 0f, 0f, 0.9f);
             ssh.effectDistance = new Vector2(4f, -4f);
-            MakeWordButton(menuRoot.transform, "PLAY",
-                new Vector2(0.22f, 0.50f), Vector2.zero,
+            // v0.6.45 audit: hotspots were screen
+            // fractions tuned for a 20:9 display;
+            // the FitInParent picture moves on
+            // 16:9 / 4:3 screens but the hotspots
+            // did not, leaving the left half of
+            // Quit and the right edge of HELP /
+            // SETTINGS outside their tap area.
+            // Parent them to the picture itself
+            // with anchors at the printed words'
+            // centres inside the image (measured
+            // on menu-bg.png), so they track the
+            // picture at any aspect and breathe
+            // with it. On 20:9 they land where
+            // they already were. Picture missing:
+            // fall back to the old screen anchors.
+            Transform menuBtnParent = menuBgRt != null
+                ? (Transform)menuBgRt : menuRoot.transform;
+            bool onBg = menuBgRt != null;
+            MakeWordButton(menuBtnParent, "PLAY",
+                onBg ? new Vector2(0.156f, 0.514f)
+                     : new Vector2(0.22f, 0.50f),
+                Vector2.zero,
                 new Vector2(480f, 210f), 110, 16f, handFont,
                 StartGame);
-            MakeWordButton(menuRoot.transform, "HELP",
-                new Vector2(0.78f, 0.50f), Vector2.zero,
+            MakeWordButton(menuBtnParent, "HELP",
+                onBg ? new Vector2(0.856f, 0.512f)
+                     : new Vector2(0.78f, 0.50f),
+                Vector2.zero,
                 new Vector2(480f, 210f), 110, -16f, handFont,
                 () => { helpRoot.SetActive(true);
                     if (helpScrollRect != null)
                         helpScrollRect.verticalNormalizedPosition = 1f; });
-            MakeWordButton(menuRoot.transform, "SETTINGS",
-                new Vector2(0.78f, 0.33f), Vector2.zero,
+            MakeWordButton(menuBtnParent, "SETTINGS",
+                onBg ? new Vector2(0.869f, 0.330f)
+                     : new Vector2(0.78f, 0.33f),
+                Vector2.zero,
                 new Vector2(620f, 170f), 84, -10f, handFont,
                 () => { settingsRoot.SetActive(true);
                     if (settingsScrollRect != null)
                         settingsScrollRect.verticalNormalizedPosition = 1f; });
-            MakeWordButton(menuRoot.transform, "Quit",
-                new Vector2(0.165f, 0.075f), Vector2.zero,
+            MakeWordButton(menuBtnParent, "Quit",
+                onBg ? new Vector2(0.081f, 0.120f)
+                     : new Vector2(0.165f, 0.075f),
+                Vector2.zero,
                 new Vector2(340f, 170f), 78, 5f, handFont,
                 () => Application.Quit());
             var ver = MakeText(menuRoot.transform, AppVersion(), 30,
@@ -6929,7 +6967,13 @@ namespace Elandrula
             if (handFont != null) ver.font = handFont;
             var vrt2 = ver.rectTransform;
             vrt2.anchorMin = vrt2.anchorMax = new Vector2(0.97f, 0.045f);
-            vrt2.anchoredPosition = Vector2.zero;
+            // v0.6.45 audit: centred 300-wide box
+            // at 0.97W put the right edge 150
+            // units past the screen and the
+            // right-aligned version lost its
+            // last digit; align the right edge
+            // with the ghost toggle above it
+            vrt2.anchoredPosition = new Vector2(-130f, 0f);
             vrt2.sizeDelta = new Vector2(300f, 44f);
             // v0.6.44 user: ghost toggle back at
             // its original menu corner (bottom
@@ -7294,6 +7338,25 @@ namespace Elandrula
                 new Vector2(0.5f, 0.25f), Vector2.zero,
                 new Vector2(420f, 115f), 50, FadeToMenu);
             endRoot.SetActive(false);
+
+            // v0.6.45 audit: a scene reload
+            // (death/win -> restart) skips the
+            // intro, so the whole build ran
+            // behind a bare black cover with no
+            // sign of life. Same loading line as
+            // the intro, shown only on that path
+            // (Start), hidden by ShowMenu.
+            bootLoadText = MakeText(root,
+                "正在打开地窖…", 34,
+                new Color(0.75f, 0.73f, 0.68f, 0.55f));
+            if (cnFont != null) bootLoadText.font = cnFont;
+            bootLoadText.raycastTarget = false;
+            var blrt = bootLoadText.rectTransform;
+            blrt.anchorMin = blrt.anchorMax =
+                new Vector2(0.5f, 0f);
+            blrt.anchoredPosition = new Vector2(0f, 150f);
+            blrt.sizeDelta = new Vector2(1200f, 60f);
+            bootLoadText.gameObject.SetActive(false);
         }
 
         bool paused;
@@ -7319,6 +7382,8 @@ namespace Elandrula
 
         void ShowMenu()
         {
+            if (bootLoadText != null)
+                bootLoadText.gameObject.SetActive(false);
             StopRetainedAudio(); // v0.6.10
             // camera stands in the menu corridor; gameplay
             // transform is restored in StartGame
@@ -7586,8 +7651,13 @@ namespace Elandrula
             }
             // v0.6.42 spawn presets rotate in order
             // each run, then cycle (user order)
+            // v0.6.45 audit: a negative stored
+            // value made C# % negative and the
+            // preset index crashed StartGameNow
             spawnPreset = PlayerPrefs.GetInt(
                 "spawn_preset", 0) % BookPresets.Length;
+            if (spawnPreset < 0)
+                spawnPreset += BookPresets.Length;
             PlayerPrefs.SetInt("spawn_preset",
                 (spawnPreset + 1) % BookPresets.Length);
             PlayerPrefs.Save();
@@ -7876,6 +7946,23 @@ namespace Elandrula
                 ghostToggleLabel.text = ghostEnabled
                     ? "她：开（回头会出现）"
                     : "她：关（测试，不会出现）";
+            // v0.6.45 audit: while she was off,
+            // UpdateLookBack early-returned and
+            // lbNextAt stayed in the past, so
+            // switching her back on mid-run
+            // spawned her behind the player on
+            // the very next frame. Re-arm with
+            // the first-encounter gap; a still
+            // future lbNextAt (book pickup
+            // acceleration) is left alone.
+            if (ghostEnabled && lbNextAt < Time.time)
+            {
+                float gscale = Mathf.Max(0.35f,
+                    1f - 0.09f * deposited);
+                lbNextAt = Time.time
+                    + UnityEngine.Random.Range(9f, 14f)
+                    * gscale;
+            }
             if (!ghostEnabled && lbActive)
             {
                 if (screamSrc != null) screamSrc.Stop();
