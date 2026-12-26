@@ -652,6 +652,28 @@ namespace Elandrula
             return Mathf.Abs(next - want) < 0.001f
                 ? want : next;
         }
+        // v0.6.102 audit: the sfx slider only
+        // Min-capped the breath/heart/creak
+        // loop levels, so raising it in pause
+        // left them at the old level after
+        // resume (breath climbs back at
+        // 0.25/s, over a second while she is
+        // seen) and lowering it still tailed
+        // through the Update writer. Rescale
+        // the current level by the slider
+        // ratio, cap kept; from a near-zero
+        // old value there is no ratio, so cap
+        // only and let the writer climb.
+        // Targets/rates/caps unchanged.
+        static float LoopVolumeRescaled(float cur,
+            float oldVol, float newVol, float capK)
+        {
+            float cap = capK * newVol;
+            if (oldVol <= 0.001f)
+                return Mathf.Min(cur, cap);
+            return Mathf.Min(cur * newVol / oldVol,
+                cap);
+        }
         // v0.6.96 audit: half-open air sway
         // (v0.2.6) required |angle-target|<0.01
         // with angle in 0.26..1.22, but target
@@ -919,7 +941,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.101";
+        const string AppVersionFallback = "0.6.102";
         static string AppVersion()
         {
             string v = Application.version;
@@ -1856,17 +1878,31 @@ namespace Elandrula
             BootStage("声音", BuildAudio);
             // preload one-shots: first door/step/scream
             // must not pay decode cost mid-game
-            // v0.6.5 only retained door/flash sounds
-            // preload; the rest stays dormant
-            var preload = new[]
+            // v0.6.102 audit: the list still held
+            // only door/creak/flash/sigh from
+            // v0.6.5, but footsteps came back in
+            // v0.6.44 and book/key/unlock/locked/
+            // exit/thud are retained one-shots
+            // too -- all DecompressOnLoad with
+            // preloadAudioData off, so the first
+            // step/pickup/locked-door/exit/seen
+            // sting decoded synchronously in
+            // game. Preload every retained
+            // one-shot under the boot cover;
+            // dormant clips stay unloaded.
+            var preload = new System.Collections
+                .Generic.List<AudioClip>
             {
                 doorClip, creakClip, flashClip,
-                sighClip,
+                sighClip, bookClip, keyClip,
+                unlockClip, lockedClip, exitClip,
+                thudClip,
             };
-            for (int i = 0; i < preload.Length; i++)
+            if (stepClips != null)
+                preload.AddRange(stepClips);
+            for (int i = 0; i < preload.Count; i++)
                 if (preload[i] != null)
                     preload[i].LoadAudioData();
-            // v0.6.5 step clips dormant, no preload
             // music stays silent through the intro,
             // exactly as before (intro end unpauses)
             if (state == State.Intro && musicSrc != null
@@ -8158,7 +8194,7 @@ namespace Elandrula
                     es.Stop(); es.enabled = false; }
         }
 
-        void ApplySfxVolume()
+        void ApplySfxVolume(float oldVol = -1f)
         {
             if (sfxSrc != null) sfxSrc.volume = 0.9f * sfxVol;
             if (sighSrc != null)
@@ -8185,19 +8221,35 @@ namespace Elandrula
             // the old level tailing after resume;
             // cap it now, slider applies at once
             if (doorCreakSrc != null)
-                doorCreakSrc.volume = Mathf.Min(
-                    doorCreakSrc.volume, 0.55f * sfxVol);
+                doorCreakSrc.volume = oldVol >= 0f
+                    ? LoopVolumeRescaled(
+                        doorCreakSrc.volume, oldVol,
+                        sfxVol, 0.55f)
+                    : Mathf.Min(doorCreakSrc.volume,
+                        0.55f * sfxVol);
             // v0.6.46 audit: same cap for the
             // encounter loops/scream, whose volumes
             // are written in Update; lowering the
             // slider in pause left the old level
             // tailing after resume (breath ~2s)
+            // v0.6.102: rescale by the slider
+            // ratio (see LoopVolumeRescaled);
+            // the boot call passes no old value
+            // and keeps the plain cap
             if (breathSrc != null)
-                breathSrc.volume = Mathf.Min(
-                    breathSrc.volume, 0.52f * sfxVol);
+                breathSrc.volume = oldVol >= 0f
+                    ? LoopVolumeRescaled(
+                        breathSrc.volume, oldVol,
+                        sfxVol, 0.52f)
+                    : Mathf.Min(breathSrc.volume,
+                        0.52f * sfxVol);
             if (heartSrc != null)
-                heartSrc.volume = Mathf.Min(
-                    heartSrc.volume, 0.9f * sfxVol);
+                heartSrc.volume = oldVol >= 0f
+                    ? LoopVolumeRescaled(
+                        heartSrc.volume, oldVol,
+                        sfxVol, 0.9f)
+                    : Mathf.Min(heartSrc.volume,
+                        0.9f * sfxVol);
             // v0.6.57 audit: Min-cap only followed
             // the slider down; raising it in pause
             // left a playing/paused scream at the
@@ -10407,10 +10459,11 @@ namespace Elandrula
 
         void SetSfxVolume(float v)
         {
+            float oldVol = sfxVol; // v0.6.102
             sfxVol = CleanVol(v);
             PlayerPrefs.SetFloat("sfx_vol", sfxVol);
             MarkPrefsDirty(); // v0.6.47 debounced
-            ApplySfxVolume();
+            ApplySfxVolume(oldVol); // v0.6.102
             foreach (var l in sfxVolLabels)
                 if (l != null) l.text = "音效音量  "
                     + Mathf.RoundToInt(sfxVol * 100f) + "%";

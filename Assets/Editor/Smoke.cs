@@ -1474,6 +1474,70 @@ namespace Elandrula.EditorTools
                 doorOcclusionOk = false;
                 doorOffsetOk = false;
             }
+            // v0.6.102: retained one-shots are
+            // decoded under the boot cover (was
+            // door/creak/flash/sigh only, first
+            // step/pickup/locked/exit/thud paid
+            // synchronous decode in game); loop
+            // levels rescale by the sfx slider
+            // ratio both ways, cap kept
+            bool preloadOk = true;
+            foreach (var nm in new[]
+                {
+                    "Audio/sfx-book", "Audio/sfx-key",
+                    "Audio/sfx-unlock",
+                    "Audio/sfx-locked",
+                    "Audio/sfx-exit", "Audio/low-thud",
+                    "Audio/sfx-step1",
+                    "Audio/sfx-step2",
+                    "Audio/sfx-step3",
+                })
+            {
+                var c = Resources.Load<AudioClip>(nm);
+                preloadOk &= c != null
+                    && c.loadState
+                        == AudioDataLoadState.Loaded;
+            }
+            bool loopVolOk = false;
+            try
+            {
+                var gtO = typeof(Elandrula.ElandrulaGame);
+                var mR = gtO.GetMethod(
+                    "LoopVolumeRescaled",
+                    System.Reflection.BindingFlags
+                        .NonPublic
+                    | System.Reflection.BindingFlags
+                        .Static);
+                float R(float cur, float o, float n,
+                        float cap) =>
+                    mR != null ? (float)mR.Invoke(
+                        null, new object[]
+                            { cur, o, n, cap }) : -9f;
+                loopVolOk = mR != null
+                    // raise in pause: exact ratio
+                    && Mathf.Abs(R(0.15f, 0.5f, 1f,
+                        0.52f) - 0.30f) < 0.0001f
+                    // lower: exact ratio, no tail
+                    && Mathf.Abs(R(0.30f, 1f, 0.5f,
+                        0.52f) - 0.15f) < 0.0001f
+                    // cap still binds
+                    && R(0.5f, 0.5f, 1f, 0.52f)
+                        == 0.52f
+                    // from zero old: cap only
+                    && R(0.2f, 0f, 1f, 0.52f) == 0.2f
+                    && R(0.9f, 0f, 0.5f, 0.52f)
+                        == 0.26f
+                    // unchanged slider: identity
+                    && R(0.3f, 0.7f, 0.7f, 0.52f)
+                        == 0.3f;
+                Debug.Log("[ElandrulaSmoke] "
+                    + "preloadOk=" + preloadOk
+                    + " loopVolOk=" + loopVolOk);
+            }
+            catch
+            {
+                loopVolOk = false;
+            }
             bool player = GameObject.Find("Player") != null;
             // v0.6.95: she is inactive in the menu
             // by design (picture menu); Find
@@ -1536,6 +1600,7 @@ namespace Elandrula.EditorTools
                     && glideOk && veinPulseOk
                     && knobVecOk && creakVolOk
                     && doorOcclusionOk && doorOffsetOk
+                    && preloadOk && loopVolOk
                     && shelfCount == 0
                     ? 0 : 2);
         }
