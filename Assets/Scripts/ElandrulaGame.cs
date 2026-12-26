@@ -277,7 +277,7 @@ namespace Elandrula
         // pause / settings was hardcoded in three
         // places and could drift from the package;
         // read the package version, const fallback
-        const string AppVersionFallback = "0.6.59";
+        const string AppVersionFallback = "0.6.60";
         static string AppVersion()
         {
             string v = Application.version;
@@ -347,6 +347,14 @@ namespace Elandrula
         // model-ready flag (see UpdateLookBack)
         float lbGapStart, lbRetryUntil, lbTwPhase;
         float lbGlideMax, lbGlideAdv;
+        // v0.6.60 user feedback: forced lock-on
+        // phase on seen (crosshair whipped onto
+        // her face before normal adsorption),
+        // sustained-los-loss timer, and unseen
+        // reposition count (room-exit follow)
+        bool lbLocking;
+        float lbLockT, lbLosLostT, lbUnseenLosT;
+        int lbRepos;
         Vector3 lbSpawnPos, lbGlideDir;
         bool ghostReady;
         Vector3 ghostBaseScale = Vector3.one;
@@ -377,6 +385,11 @@ namespace Elandrula
         // sigh (CC0) on a random 70-95s timer
         AudioClip sighClip;
         AudioSource sighSrc;
+        // v0.6.60 lock-on stinger: non-vocal string/
+        // piano scare hit (congusbongus, OpenGameArt
+        // CC0), own source, separate from her scream
+        AudioClip stingerClip;
+        AudioSource stingerSrc;
         AudioSource heartSrc;
         AudioClip bookClip, keyClip, unlockClip, lockedClip, exitClip;
         // v0.6.37: three pre-cut independent files
@@ -585,6 +598,7 @@ namespace Elandrula
         // breath, distant rumble/wood events
         AudioClip dripOneClip, rumbleClip, creakWoodClip;
         AudioSource breathSrc;
+        AudioLowPassFilter breathLP; // v0.6.60
         readonly List<AudioSource> dripPool =
             new List<AudioSource>();
         int dripPoolIdx;
@@ -6033,6 +6047,10 @@ namespace Elandrula
                     screamClips[i].LoadAudioData();
             sighClip = Resources.Load<AudioClip>(
                 "Audio/child-sigh");
+            stingerClip = Resources.Load<AudioClip>(
+                "Audio/sfx-stinger");
+            if (stingerClip != null)
+                stingerClip.LoadAudioData();
             stepClips = new[]
             {
                 Resources.Load<AudioClip>("Audio/sfx-step1"),
@@ -6177,12 +6195,25 @@ namespace Elandrula
                 dripLPs.Add(dlp);
                 dripPool.Add(ds);
             }
-            // breath: gen-1 breathing loop, near-silent
-            // at rest, rises after sprinting
+            // breath: gen-1 breathing loop. v0.6.60
+            // user feedback: the clip itself is a
+            // heavy ~1-breath/s pant, so at rest it
+            // read as injured gasping all game.
+            // Low-pass muffles the harsh top at
+            // rest; Update opens it only while she
+            // is seen (levels/pitch there too).
             breathSrc = MakeSource(0f, true);
             breathSrc.clip = Resources.Load<AudioClip>(
                 "Audio/breathing");
+            breathLP = breathSrc.gameObject
+                .AddComponent<AudioLowPassFilter>();
+            breathLP.cutoffFrequency = 700f;
             if (breathSrc.clip != null) breathSrc.Play();
+            // v0.6.60 lock-on stinger source (2D,
+            // separate from the scream source)
+            stingerSrc = MakeSource(0.9f * sfxVol, false);
+            stingerSrc.clip = stingerClip;
+            stingerSrc.pitch = 0.9f;
             // v0.6.44 heartbeat loop, volume/pitch
             // driven by stare time in Update
             heartSrc = MakeSource(0f, true);
@@ -6347,6 +6378,8 @@ namespace Elandrula
             if (sfxSrc != null) sfxSrc.volume = 0.9f * sfxVol;
             if (sighSrc != null)
                 sighSrc.volume = 0.35f * sfxVol;
+            if (stingerSrc != null)
+                stingerSrc.volume = 0.9f * sfxVol;
             if (stepSrc != null) stepSrc.volume = 0.5f * sfxVol;
             if (bodySrc != null) bodySrc.volume = 0.9f * sfxVol;
             if (eventSrc != null) eventSrc.volume = sfxVol;
@@ -8421,7 +8454,7 @@ namespace Elandrula
                 // through the pause panel while
                 // their volumes decayed (breath up
                 // to ~2s, sigh in full)
-                heartSrc, breathSrc, sighSrc,
+                heartSrc, breathSrc, sighSrc, stingerSrc,
             };
             foreach (var src in evSrcs)
             {
@@ -9732,10 +9765,17 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 // v0.3.2 panting swell decays back into
                 // the exertion breath layer
                 pantK = Mathf.Max(0f, pantK - dt * 0.22f);
+                // v0.6.60 user feedback: rest breath
+                // was injured panting all game (heavy
+                // clip at 0.03 + 0.92 pitch, sprint
+                // layer 0.15 decaying slowly). Rest
+                // is now barely there (0.008, slower
+                // 0.78 pitch, low-pass shut); heavy
+                // breathing only while she is seen.
                 float bv = state == State.Playing && !paused
-                    ? (0.03f + exertion * 0.15f
-                        + pantK * 0.14f
-                        + (lbActive && lbSeen ? 0.20f : 0f))
+                    ? (0.008f + exertion * 0.05f
+                        + pantK * 0.06f
+                        + (lbActive && lbSeen ? 0.22f : 0f))
                         * sfxVol : 0f;
                 // v0.6.46 audit: paused sources are
                 // frozen (SetEventSourcesPaused);
@@ -9748,10 +9788,15 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                             breathSrc.volume, bv,
                             Time.unscaledDeltaTime
                                 * (pantK > 0.05f ? 0.9f : 0.25f));
-                    breathSrc.pitch = 0.92f
-                        + exertion * 0.28f
-                        + pantK * 0.22f
-                        + (lbActive && lbSeen ? 0.18f : 0f);
+                    breathSrc.pitch = 0.78f
+                        + exertion * 0.18f
+                        + pantK * 0.15f
+                        + (lbActive && lbSeen ? 0.30f : 0f);
+                    if (breathLP != null)
+                        breathLP.cutoffFrequency = 700f
+                            + exertion * 500f
+                            + (lbActive && lbSeen
+                                ? 1200f : 0f);
                 }
                 // v0.6.44 heartbeat: only while she is
                 // seen, faster/louder the longer stared
@@ -10958,6 +11003,8 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             lbFade = -1f;
             lbSeenAt = -1f; lbScreamAt = -1f;
             lbRetryUntil = 0f; lbTwPhase = 0f; // v0.6.51
+            lbLocking = false; lbLockT = 0f; // v0.6.60
+            lbLosLostT = 0f; lbUnseenLosT = 0f; lbRepos = 0;
             veinFadeK = 0f;
             flashSputterUntil = 0f;
             musicDuckUntil = 0f;
@@ -10969,6 +11016,7 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             if (cam != null) cam.fieldOfView = 72f;
             if (veinRoot != null) veinRoot.SetActive(false);
             if (screamSrc != null) screamSrc.Stop();
+            if (stingerSrc != null) stingerSrc.Stop();
         }
 
         void EndEncounter()
@@ -11006,6 +11054,8 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 + UnityEngine.Random.Range(13f, 24f) * scale; // v0.6.36 user: slightly more often
             lbGapStart = Time.time; // v0.6.51
             lbRetryUntil = 0f;
+            lbLocking = false; lbLockT = 0f; // v0.6.60
+            lbLosLostT = 0f; lbUnseenLosT = 0f; lbRepos = 0;
         }
 
         void UpdateLookBack(float dt)
@@ -11133,9 +11183,15 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 toG.normalized, dist - 0.45f, ~0,
                 QueryTriggerInteraction.Ignore);
             Vector3 vp = cam.WorldToViewportPoint(face);
+            // v0.6.60 user feedback: the old +-8%
+            // viewport margin counted her seen with
+            // her face still off-screen -- blood
+            // veins and scream fired, she was never
+            // actually visible. Seen now requires
+            // the face truly inside the frame.
             bool onScreen = vp.z > 0f
-                && vp.x > -0.08f && vp.x < 1.08f
-                && vp.y > -0.08f && vp.y < 1.08f;
+                && vp.x > 0.03f && vp.x < 0.97f
+                && vp.y > 0.03f && vp.y < 0.97f;
 
             if (!lbSeen && onScreen && los)
             {
@@ -11163,6 +11219,20 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                     lbStung = true;
                     PlaySfx(thudClip, 1f); // Qvantor CC0, once
                 }
+                // v0.6.60 user: forced lock-on first
+                // (Landrina-style), stinger during
+                // the whip, normal adsorption after
+                lbLocking = true;
+                lbLockT = 0f;
+                lbLosLostT = 0f;
+                if (stingerSrc != null
+                    && stingerClip != null)
+                {
+                    stingerSrc.Stop();
+                    stingerSrc.volume = 0.9f * sfxVol;
+                    stingerSrc.pitch = 0.9f;
+                    stingerSrc.Play();
+                }
                 flashSputterUntil = Time.time + 2.6f; // v0.6.38 whole seen encounter, 85% bright
                 musicDuckUntil = Time.time + 2.2f;
                 screamSrc.transform.position = face;
@@ -11173,10 +11243,10 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 screamGainK = 1f; // v0.6.57
                 screamSrc.volume = sfxVol;
                 lbFade = -1f;
-                // v0.6.38 music already ducked above;
-                // 0.15s of silence, then the scream
-                // bursts out of it
-                lbScreamAt = Time.time + 0.15f;
+                // v0.6.60 scream after the lock whip
+                // (stinger covers the lock itself;
+                // the two stay separate sounds)
+                lbScreamAt = Time.time + 0.3f;
             }
             if (lbScreamAt > 0f && Time.time >= lbScreamAt)
             {
@@ -11246,29 +11316,99 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 EndEncounter();
                 return;
             }
+            // v0.6.60 user feedback: searching a
+            // room, she spawned behind deeper in
+            // the room; walking out left her walled
+            // in unseen until expiry, so turning
+            // out of a room almost never met her
+            // (sim: los blocked 100% after exit).
+            // Unseen and walled off / left behind,
+            // she repositions behind the player
+            // (same spawn checks, max twice), so
+            // the next turn back locks onto her.
+            if (!lbSeen)
+            {
+                lbUnseenLosT = los ? 0f
+                    : lbUnseenLosT + dt;
+                if (lbRepos < 2 && lbAge > 3f
+                    && (lbUnseenLosT > 2.5f
+                        || dist > 6.5f)
+                    && TrySpawnPos(out Vector3 repos))
+                {
+                    ghostT.position = repos;
+                    Vector3 toP1 = p - repos;
+                    toP1.y = 0f;
+                    if (toP1.sqrMagnitude > 0.01f)
+                        ghostT.rotation =
+                            Quaternion.LookRotation(
+                                toP1.normalized,
+                                Vector3.up);
+                    lbRepos++;
+                    lbUnseenLosT = 0f;
+                    lbAge = Mathf.Min(lbAge, 6f);
+                    return;
+                }
+            }
             if ((!lbSeen && lbAge > 14f) || dist > 11f) // v0.6.36 pity: unseen wait 7->14s
             {
                 EndEncounter();
                 return;
             }
-            if (lbSeen && !los)
+            // v0.6.60: los loss ends the encounter
+            // only sustained 0.4s after the lock;
+            // a door frame flicking across the
+            // face ray used to end it the frame
+            // after seen (blood flash, no ghost)
+            if (lbSeen && !los && !lbLocking)
             {
-                lbFade = 0f;
-                musicGapUntil = Time.time + 2.6f;
-                EndEncounter();
-                return;
+                lbLosLostT += dt;
+                if (lbLosLostT > 0.4f)
+                {
+                    lbFade = 0f;
+                    musicGapUntil = Time.time + 2.6f;
+                    EndEncounter();
+                    return;
+                }
             }
+            else if (los) lbLosLostT = 0f;
             if (lbSeen && dist < 0.85f)
             {
                 Die();
                 return;
+            }
+            // v0.6.60 user: forced lock-on. The
+            // crosshair is whipped onto her face
+            // first (900deg/s, stinger playing);
+            // escape checks are suspended until
+            // locked, so a fast turn-back can no
+            // longer satisfy the escape condition
+            // the frame she appears at the edge
+            // (the <0.5s blood-flash-no-ghost bug).
+            // Once locked, normal adsorption and
+            // fast-swipe escape below take over.
+            if (lbSeen && lbLocking)
+            {
+                lbLockT += dt;
+                float lockYaw = Mathf.Atan2(toG.x, toG.z)
+                    * Mathf.Rad2Deg;
+                yaw = Mathf.MoveTowardsAngle(yaw,
+                    lockYaw, 900f * dt);
+                float lockPitch = -Mathf.Atan2(toG.y,
+                    new Vector2(toG.x, toG.z).magnitude)
+                    * Mathf.Rad2Deg;
+                pitch = Mathf.MoveTowards(pitch,
+                    Mathf.Clamp(lockPitch, -60f, 60f),
+                    900f * dt);
+                prevYaw = yaw;
+                if (ang < 6f || lbLockT > 0.35f)
+                    lbLocking = false;
             }
             // v0.6.46 audit: fast-swipe escape
             // (moved >55deg) was unreachable at
             // 55-75deg because the stare branch
             // below (ang < 75) ran first; check
             // escape before stare/pull
-            if (lbSeen && ang > 55f
+            else if (lbSeen && ang > 55f
                 && swipeSpeed > 170f)
             {
                 lbFade = 0f; // fast swipe escaped
@@ -11369,6 +11509,75 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             }
         }
 
+        // v0.6.60 spawn placement shared by the
+        // first spawn and the unseen reposition:
+        // 10 random tries (78% behind arc, 22%
+        // side), then a deterministic sweep of
+        // the behind/side arcs x distances. Sim:
+        // random-only succeeded just 73.5% right
+        // after exiting a room (candidates behind
+        // mostly walled, only the doorway gap
+        // works); the sweep finds that gap.
+        bool TrySpawnPos(out Vector3 pos)
+        {
+            Vector3 p = playerT.position;
+            for (int i = 0; i < 10; i++)
+            {
+                float a = (yaw + (UnityEngine.Random.value < 0.22f
+                    ? UnityEngine.Random.Range(50f, 80f)
+                        * (UnityEngine.Random.value < 0.5f ? -1f : 1f)
+                    : 180f + UnityEngine.Random.Range(-35f, 35f)))
+                    * Mathf.Deg2Rad;
+                float d = UnityEngine.Random.Range(1.2f, 2.4f); // v0.6.36 user: slightly closer
+                if (SpawnPosOk(p, a, d, out pos))
+                    return true;
+            }
+            float[] offs = { 180f, 165f, 195f, 150f,
+                210f, 135f, 225f, 120f, 240f, 65f,
+                -65f, 55f, -55f, 75f, -75f };
+            float[] dists = { 1.6f, 2.0f, 1.3f, 2.4f };
+            foreach (float off in offs)
+                foreach (float d in dists)
+                    if (SpawnPosOk(p,
+                            (yaw + off) * Mathf.Deg2Rad,
+                            d, out pos))
+                        return true;
+            pos = Vector3.zero;
+            return false;
+        }
+
+        bool SpawnPosOk(Vector3 p, float a, float d,
+            out Vector3 pos)
+        {
+            pos = new Vector3(
+                p.x + Mathf.Sin(a) * d, 0f,
+                p.z + Mathf.Cos(a) * d);
+            // v0.2.2 bounds follow map v10 (was stale
+            // old-map +-15.4/+-10.4: most of v10 could
+            // never spawn her); values/logic unchanged
+            if (Mathf.Abs(pos.x) > 66f
+                || Mathf.Abs(pos.z) > 49f) return false;
+            // v0.6.51 audit: model half-width is
+            // 0.33m (measured per height band);
+            // the old 0.38 sphere left 5cm, but
+            // unseen roll sweeps the skirt to
+            // 0.42m and seen head/waist to
+            // 0.42m, so tight spawns clipped the
+            // wall. 0.45 still fits a doorway
+            // centre (0.575m clearance).
+            if (Physics.CheckSphere(pos + Vector3.up * 1.1f,
+                    0.45f, ~0, QueryTriggerInteraction.Ignore))
+                return false;
+            Vector3 eye = camT.position;
+            Vector3 target = pos + Vector3.up * 1.6f;
+            if (Physics.Raycast(eye,
+                    (target - eye).normalized,
+                    Vector3.Distance(eye, target) - 0.5f, ~0,
+                    QueryTriggerInteraction.Ignore))
+                return false;
+            return true;
+        }
+
         void SpawnBehind()
         {
             if (!ghostEnabled) return;
@@ -11383,40 +11592,8 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 return;
             }
             Vector3 p = playerT.position;
-            for (int i = 0; i < 10; i++)
+            if (TrySpawnPos(out Vector3 pos))
             {
-                float a = (yaw + (UnityEngine.Random.value < 0.22f
-                    ? UnityEngine.Random.Range(50f, 80f)
-                        * (UnityEngine.Random.value < 0.5f ? -1f : 1f)
-                    : 180f + UnityEngine.Random.Range(-35f, 35f)))
-                    * Mathf.Deg2Rad;
-                float d = UnityEngine.Random.Range(1.2f, 2.4f); // v0.6.36 user: slightly closer
-                Vector3 pos = new Vector3(
-                    p.x + Mathf.Sin(a) * d, 0f,
-                    p.z + Mathf.Cos(a) * d);
-                // v0.2.2 bounds follow map v10 (was stale
-                // old-map +-15.4/+-10.4: most of v10 could
-                // never spawn her); values/logic unchanged
-                if (Mathf.Abs(pos.x) > 66f
-                    || Mathf.Abs(pos.z) > 49f) continue;
-                // v0.6.51 audit: model half-width is
-                // 0.33m (measured per height band);
-                // the old 0.38 sphere left 5cm, but
-                // unseen roll sweeps the skirt to
-                // 0.42m and seen head/waist to
-                // 0.42m, so tight spawns clipped the
-                // wall. 0.45 still fits a doorway
-                // centre (0.575m clearance).
-                if (Physics.CheckSphere(pos + Vector3.up * 1.1f,
-                        0.45f, ~0, QueryTriggerInteraction.Ignore))
-                    continue;
-                Vector3 eye = camT.position;
-                Vector3 target = pos + Vector3.up * 1.6f;
-                if (Physics.Raycast(eye,
-                        (target - eye).normalized,
-                        Vector3.Distance(eye, target) - 0.5f, ~0,
-                        QueryTriggerInteraction.Ignore))
-                    continue;
                 ghostT.position = pos;
                 // v0.6.51 audit: she rendered one
                 // frame with the previous encounter's
@@ -11448,6 +11625,9 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 lbSide = 0f;
                 lbTilt = 0f;
                 lbTwPhase = 0f; // v0.6.51
+                lbLocking = false; lbLockT = 0f; // v0.6.60
+                lbLosLostT = 0f; lbUnseenLosT = 0f;
+                lbRepos = 0;
                 lbSeenAt = -1f; lbScreamAt = -1f;
                 lbGlideMax = 0f; lbGlideAdv = 0f;
                 lbTiltDir = UnityEngine.Random.value < 0.5f
