@@ -547,6 +547,37 @@ namespace Elandrula
         {
             return onScreen && los && dist <= 11f;
         }
+        // v0.6.96 audit: half-open air sway
+        // (v0.2.6) required |angle-target|<0.01
+        // with angle in 0.26..1.22, but target
+        // only ever takes 0 / 1.75, so settled
+        // was unreachable and the sway never
+        // fired. A door actually rests half-open
+        // only when the anti-clip hold stops it
+        // mid-swing (vel zeroed, angle parked);
+        // judge rest by angle + stillness.
+        // Amplitude / period / interval below
+        // are unchanged.
+        static bool DoorSwaySettled(float angle,
+            float vel, bool playing, bool paused)
+        {
+            return playing && !paused
+                && angle > 0.26f && angle < 1.22f
+                && Mathf.Abs(vel) <= 0.02f;
+        }
+        // v0.6.96 audit: locked-door rattle read
+        // Sin(global shakePhase), whose phase is
+        // unrelated to the press, so the panel
+        // snapped up to 0.05 rad (~2.9deg) on
+        // the first frame before decaying.
+        // Anchor the phase at the press; rate,
+        // amplitude and decay unchanged.
+        static float DoorShakeOffset(float left,
+            float phaseDelta)
+        {
+            return Mathf.Sin(phaseDelta) * 0.05f
+                * Mathf.Max(0f, left / 0.55f);
+        }
         // v0.6.86 audit: v0.6.58 stopped the
         // camera rendering behind the opaque
         // menu picture / intro / boot cover,
@@ -650,7 +681,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.95";
+        const string AppVersionFallback = "0.6.96";
         static string AppVersion()
         {
             string v = Application.version;
@@ -690,6 +721,7 @@ namespace Elandrula
             public bool locked;
             public bool wasLocked; // v0.6.20
             public float shake;
+            public float shakePhase0; // v0.6.96
             // v0.1.6 door feel: eased swing, knob turns
             // first, each door has its own creak pitch
             public Transform knob;
@@ -9755,6 +9787,10 @@ namespace Elandrula
                 rd.knobTurn = 0f; rd.knobReturned = false;
                 rd.knobLatch = 0f; // v0.6.78
                 rd.latchPlayed = false; rd.swayT = -1f;
+                // v0.6.96: no expired sway schedule
+                // from the last run firing at once
+                rd.swayNext = Time.time
+                    + UnityEngine.Random.Range(9f, 26f);
                 rd.locked = rd.wasLocked;
                 if (rd.pivot != null)
                     rd.pivot.localRotation =
@@ -10348,6 +10384,9 @@ namespace Elandrula
             {
                 if (deposited < BooksTotal)
                 {
+                    if (nearDoor.shake <= 0f)
+                        nearDoor.shakePhase0
+                            = shakePhase; // v0.6.96
                     nearDoor.shake = 0.55f;
                     nearDoor.knobTurn = 0.35f;
                     PlayDoorSfx(nearDoor, lockedClip,
@@ -10396,6 +10435,9 @@ namespace Elandrula
                     // no narration: it just rattles, locked
                     // v0.2.6 heavier: knob to the stop,
                     // panel shudder, latch + dull thud
+                    if (nearDoor.shake <= 0f)
+                        nearDoor.shakePhase0
+                            = shakePhase; // v0.6.96
                     nearDoor.shake = 0.55f;
                     nearDoor.knobTurn = 0.35f;
                     PlayDoorSfx(nearDoor, lockedClip,
@@ -10927,18 +10969,17 @@ namespace Elandrula
                 if (d.shake > 0f)
                 {
                     d.shake -= dt;
-                    sh = Mathf.Sin(shakePhase) * 0.05f // v0.6.55
-                        * Mathf.Max(0f, d.shake / 0.55f);
+                    sh = DoorShakeOffset(d.shake,
+                        shakePhase - d.shakePhase0);
                 }
                 // v0.2.6 half-open air sway: settled
                 // doors at 15-70deg occasionally drift
                 // +-0.6deg over a few seconds, silent;
                 // stops while swinging or player close
                 float sway = 0f;
-                bool settled = Mathf.Abs(d.angle - d.target)
-                    < 0.01f && d.angle > 0.26f
-                    && d.angle < 1.22f
-                    && state == State.Playing && !paused;
+                bool settled = DoorSwaySettled(
+                    d.angle, d.vel,
+                    state == State.Playing, paused);
                 if (settled)
                 {
                     if (d.swayT < 0f && Time.time > d.swayNext)

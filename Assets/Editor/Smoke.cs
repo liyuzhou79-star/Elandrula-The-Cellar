@@ -1150,6 +1150,54 @@ namespace Elandrula.EditorTools
             {
                 seenAdmitOk = false;
             }
+            // v0.6.96: half-open sway settled was
+            // unreachable (target only 0 / 1.75);
+            // rest is angle + stillness. Locked
+            // rattle offset starts at zero.
+            bool doorSwayOk = false;
+            bool doorShakeOk = false;
+            try
+            {
+                var gtI = typeof(Elandrula.ElandrulaGame);
+                var rbfI = System.Reflection
+                    .BindingFlags.NonPublic
+                    | System.Reflection.BindingFlags
+                        .Static;
+                var mW = gtI.GetMethod(
+                    "DoorSwaySettled", rbfI);
+                var mK = gtI.GetMethod(
+                    "DoorShakeOffset", rbfI);
+                bool W(float a, float v,
+                        bool pl, bool pa) =>
+                    (bool)mW.Invoke(null,
+                        new object[] { a, v, pl, pa });
+                float K(float l, float ph) =>
+                    (float)mK.Invoke(null,
+                        new object[] { l, ph });
+                doorSwayOk = mW != null
+                    && W(0.8f, 0f, true, false)
+                    && W(0.27f, 0.02f, true, false)
+                    && W(1.21f, -0.02f, true, false)
+                    && !W(0.8f, 0.5f, true, false)
+                    && !W(0f, 0f, true, false)
+                    && !W(1.75f, 0f, true, false)
+                    && !W(0.8f, 0f, false, false)
+                    && !W(0.8f, 0f, true, true);
+                doorShakeOk = mK != null
+                    && K(0.55f, 0f) == 0f
+                    && K(0f, 1.57f) == 0f
+                    && K(0.55f, 1.5707963f) > 0.049f
+                    && K(0.275f, 1.5707963f) > 0.024f
+                    && K(0.275f, 1.5707963f) < 0.026f;
+                Debug.Log("[ElandrulaSmoke] "
+                    + "doorSwayOk=" + doorSwayOk
+                    + " doorShakeOk=" + doorShakeOk);
+            }
+            catch
+            {
+                doorSwayOk = false;
+                doorShakeOk = false;
+            }
             bool player = GameObject.Find("Player") != null;
             // v0.6.95: she is inactive in the menu
             // by design (picture menu); Find
@@ -1206,6 +1254,7 @@ namespace Elandrula.EditorTools
                     && ghostClearOk && knobAxisOk
                     && steadyWriteOk
                     && seenAdmitOk
+                    && doorSwayOk && doorShakeOk
                     && shelfCount == 0
                     ? 0 : 2);
         }
