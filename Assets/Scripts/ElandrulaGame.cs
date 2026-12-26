@@ -277,7 +277,7 @@ namespace Elandrula
         // pause / settings was hardcoded in three
         // places and could drift from the package;
         // read the package version, const fallback
-        const string AppVersionFallback = "0.6.68";
+        const string AppVersionFallback = "0.6.69";
         static string AppVersion()
         {
             string v = Application.version;
@@ -4485,10 +4485,21 @@ namespace Elandrula
                 // exit door centre (0,-36), north face
                 // toward the player approach
                 // v0.6.33: exit architrave/chisel/notch/jamb protrusions removed (user: beams only)
-                // worn floor path: connector mouth
-                // (z=-28.8) to the exit step, centre
-                // polish narrowing + brightening,
-                // dark scuff edges converging
+                // worn floor path to the exit step,
+                // centre polish narrowing +
+                // brightening, dark scuff edges
+                // converging. v0.6.69 audit: the
+                // path still ran z=-38.1..-45.7,
+                // the old approach through the
+                // south corridor to the old door
+                // position; since v0.6.68 the door
+                // is in the spawn south wall
+                // (z=-36.4), so the worn path led
+                // through the dead-end chamber to
+                // a blank wall and the real
+                // approach from spawn had none.
+                // It now runs spawn (z=-32.5) to
+                // the exit step on the spawn side.
                 if (stainMats.Count > 0)
                 {
                     void ExitQuad(string nm, Vector3 pos,
@@ -4528,7 +4539,7 @@ namespace Elandrula
                     for (int i = 0; i < 7; i++)
                     {
                         float t = i / 6f;
-                        float cz = -38.1f - i * 1.27f; // v0.6.3 scaled
+                        float cz = -33.1f - i * 0.46f; // v0.6.69 spawn-side approach
                         var pm = new Material(
                             stainMats[i
                                 % stainMats.Count]);
