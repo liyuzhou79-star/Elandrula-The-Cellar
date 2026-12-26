@@ -314,11 +314,39 @@ namespace Elandrula
             return float.IsNaN(v) || float.IsInfinity(v)
                 ? 1f : Mathf.Clamp01(v);
         }
+        // v0.6.85 audit: threshold material writes
+        // (held lens emission, breath-mist alpha,
+        // door gap shadow) skipped the terminal
+        // zero when it landed within 0.01 of the
+        // last written value -- at 144Hz the
+        // switch-off fade left lensK stuck at
+        // 0.00972, a faint lens glow with the
+        // lamp off until the next switch-on.
+        // Zero is a promise: always write it.
+        static bool TerminalWrite(float target,
+            float current)
+        {
+            return Mathf.Abs(target - current) > 0.01f
+                || (target == 0f && current != 0f);
+        }
+        // v0.6.85 audit: page-open reset put the
+        // scroll position back at the top but
+        // left ScrollRect.velocity alive; fling
+        // HELP/SETTINGS, close it mid-glide and
+        // reopen, and the content slid away from
+        // the top on its own (velocity does not
+        // decay while the page is hidden).
+        static void ResetScroll(ScrollRect sr)
+        {
+            if (sr == null) return;
+            sr.velocity = Vector2.zero;
+            sr.verticalNormalizedPosition = 1f;
+        }
         // v0.6.25 audit: version shown in menu /
         // pause / settings was hardcoded in three
         // places and could drift from the package;
         // read the package version, const fallback
-        const string AppVersionFallback = "0.6.84";
+        const string AppVersionFallback = "0.6.85";
         static string AppVersion()
         {
             string v = Application.version;
@@ -8601,16 +8629,14 @@ namespace Elandrula
                 Vector2.zero,
                 new Vector2(480f, 210f), 110, -16f, handFont,
                 () => { helpRoot.SetActive(true);
-                    if (helpScrollRect != null)
-                        helpScrollRect.verticalNormalizedPosition = 1f; });
+                    ResetScroll(helpScrollRect); });
             MakeWordButton(menuBtnParent, "SETTINGS",
                 onBg ? new Vector2(0.869f, 0.330f)
                      : new Vector2(0.78f, 0.33f),
                 Vector2.zero,
                 new Vector2(620f, 170f), 84, -10f, handFont,
                 () => { settingsRoot.SetActive(true);
-                    if (settingsScrollRect != null)
-                        settingsScrollRect.verticalNormalizedPosition = 1f; });
+                    ResetScroll(settingsScrollRect); });
             MakeWordButton(menuBtnParent, "Quit",
                 onBg ? new Vector2(0.081f, 0.120f)
                      : new Vector2(0.165f, 0.075f),
@@ -9599,8 +9625,7 @@ namespace Elandrula
                 if (countText != null)
                     countText.gameObject.SetActive(false);
                 pauseRoot.SetActive(true);
-                if (pauseScrollRect != null)
-                    pauseScrollRect.verticalNormalizedPosition = 1f;
+                ResetScroll(pauseScrollRect);
                 SetEventSourcesPaused(true);
             }
             else
@@ -10470,8 +10495,9 @@ namespace Elandrula
                     // v0.4.0: write only on real
                     // change (was 29 material writes
                     // every frame, doors still or not)
-                    if (Mathf.Abs(a - d.gapAlpha)
-                        > 0.01f)
+                    if (TerminalWrite(a, d.gapAlpha)
+                        || (a >= 0.55f
+                            && d.gapAlpha != a))
                     {
                         d.gapAlpha = a;
                         d.gapShadowMat.color =
@@ -10943,8 +10969,8 @@ namespace Elandrula
                     float lensK = 0.6f * flashEff // v0.6.71 effects: lens emission peak 2.2->0.6, no white blob
                         * sputterK;
                     if (heldLensMat != null
-                        && Mathf.Abs(lensK
-                            - heldLensKCur) > 0.01f)
+                        && TerminalWrite(lensK,
+                            heldLensKCur))
                     {
                         heldLensKCur = lensK;
                         heldLensMat.SetColor(
@@ -11313,9 +11339,8 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                         : 0f;
                     // v0.6.0 audit: threshold write,
                     // was a material write every frame
-                    if (Mathf.Abs(mistA
-                            - breathMistAlphaCur)
-                        > 0.01f)
+                    if (TerminalWrite(mistA,
+                            breathMistAlphaCur))
                     {
                         breathMistAlphaCur = mistA;
                         breathMistMat.SetColor(

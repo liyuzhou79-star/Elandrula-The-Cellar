@@ -586,6 +586,37 @@ namespace Elandrula.EditorTools
                     + "endAudioOk=" + endAudioOk);
             }
             catch { endAudioOk = false; }
+            // v0.6.85: threshold material writes
+            // land the terminal zero (144Hz lens
+            // glow stuck at 0.00972) and page-open
+            // scroll reset kills leftover inertia.
+            bool terminalWriteOk = false;
+            try
+            {
+                var gt7 = typeof(Elandrula.ElandrulaGame);
+                var rbf7 = System.Reflection
+                    .BindingFlags.NonPublic
+                    | System.Reflection.BindingFlags
+                        .Static;
+                var mT = gt7.GetMethod(
+                    "TerminalWrite", rbf7);
+                bool w0 = (bool)mT.Invoke(null,
+                    new object[] { 0f, 0.00972f });
+                bool w1 = (bool)mT.Invoke(null,
+                    new object[] { 0f, 0f });
+                bool w2 = (bool)mT.Invoke(null,
+                    new object[] { 0.5f, 0.495f });
+                bool w3 = (bool)mT.Invoke(null,
+                    new object[] { 0.5f, 0.48f });
+                terminalWriteOk = mT != null && w0
+                    && !w1 && !w2 && w3
+                    && gt7.GetMethod(
+                        "ResetScroll", rbf7) != null;
+                Debug.Log("[ElandrulaSmoke] "
+                    + "terminalWriteOk="
+                    + terminalWriteOk);
+            }
+            catch { terminalWriteOk = false; }
             bool player = GameObject.Find("Player") != null;
             bool ghost = GameObject.Find("Ghost") != null;
             bool canvas = GameObject.Find("Canvas") != null;
@@ -615,7 +646,7 @@ namespace Elandrula.EditorTools
                     && cullRadOk && knobLatchOk
                     && guardedClickOk && losRayOk && tileUvOk
                     && twitchRampOk && modelPlaceOk
-                    && endAudioOk
+                    && endAudioOk && terminalWriteOk
                     && shelfCount == 0
                     ? 0 : 2);
         }
