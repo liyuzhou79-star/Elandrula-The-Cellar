@@ -1686,6 +1686,73 @@ namespace Elandrula.EditorTools
             {
                 awaySwipeOk = false;
             }
+            // v0.6.105: occlusion counted-door
+            // set is one reused list (was a fresh
+            // HashSet per call on the per-frame
+            // interact/creak path); a fresh run
+            // starts at the spawn space's reverb
+            // decay, not the previous run's last
+            // space (spawn 2.1, small room 1.15,
+            // long corridor 2.6)
+            bool occlusionReuseOk = false;
+            bool reverbResetOk = false;
+            try
+            {
+                var gtR = typeof(Elandrula.ElandrulaGame);
+                var gameR = Object
+                    .FindFirstObjectByType<
+                        Elandrula.ElandrulaGame>();
+                var fC = gtR.GetField(
+                    "occlusionCounted",
+                    System.Reflection.BindingFlags
+                        .NonPublic
+                    | System.Reflection.BindingFlags
+                        .Instance);
+                occlusionReuseOk = gameR != null
+                    && fC != null
+                    && fC.GetValue(gameR) != null
+                    && fC.FieldType.IsGenericType
+                    && fC.FieldType
+                        .GetGenericTypeDefinition()
+                        == typeof(System.Collections
+                            .Generic.List<>);
+                var rbfR = System.Reflection
+                    .BindingFlags.NonPublic
+                    | System.Reflection.BindingFlags
+                        .Static;
+                var mRun = gtR.GetMethod(
+                    "RunStartReverbDecay", rbfR);
+                var mSpace = gtR.GetMethod(
+                    "SpaceDecay", rbfR);
+                float D(System.Reflection.MethodInfo m,
+                        Vector3 p) =>
+                    m != null ? (float)m.Invoke(
+                        null, new object[] { p }) : -9f;
+                var spawn = new Vector3(
+                    0f, 0.05f, -32.5f);
+                reverbResetOk = mRun != null
+                    && mSpace != null
+                    && Mathf.Abs(D(mRun, spawn)
+                        - 2.1f) < 0.001f
+                    && D(mRun, spawn)
+                        == D(mSpace, spawn)
+                    && Mathf.Abs(D(mSpace,
+                        new Vector3(-50.7f, 0f, 3.9f))
+                        - 1.15f) < 0.01f
+                    && Mathf.Abs(D(mSpace,
+                        new Vector3(0f, 0f, -18f))
+                        - 2.6f) < 0.001f;
+                Debug.Log("[ElandrulaSmoke] "
+                    + "occlusionReuseOk="
+                    + occlusionReuseOk
+                    + " reverbResetOk="
+                    + reverbResetOk);
+            }
+            catch
+            {
+                occlusionReuseOk = false;
+                reverbResetOk = false;
+            }
             bool player = GameObject.Find("Player") != null;
             // v0.6.95: she is inactive in the menu
             // by design (picture menu); Find
@@ -1751,6 +1818,8 @@ namespace Elandrula.EditorTools
                     && preloadOk && loopVolOk
                     && joyVecOk && loopLevelOk
                     && awaySwipeOk
+                    && occlusionReuseOk
+                    && reverbResetOk
                     && shelfCount == 0
                     ? 0 : 2);
         }

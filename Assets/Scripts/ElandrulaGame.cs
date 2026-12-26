@@ -1057,7 +1057,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.104";
+        const string AppVersionFallback = "0.6.105";
         static string AppVersion()
         {
             string v = Application.version;
@@ -1122,6 +1122,17 @@ namespace Elandrula
             public float lastKnobDeg = float.NaN;
         }
         readonly List<Door> doors = new List<Door>();
+        // v0.6.105 audit: OcclusionCountFrom
+        // allocated a fresh HashSet<Door> on
+        // every call, and it runs per frame
+        // (RefreshInteract at a door, creak
+        // occlusion while a door swings) --
+        // 100+ set+bucket allocations a second
+        // at full refresh, right at interact
+        // time. Reuse one list, cleared per
+        // call; callers never nest into it.
+        readonly List<Door> occlusionCounted =
+            new List<Door>();
         readonly List<GameObject> books = new List<GameObject>();
         readonly List<GameObject> keys = new List<GameObject>();
         int keysHeld;
@@ -8406,7 +8417,10 @@ namespace Elandrula
 
         // v0.1.8: how big the space around the player
         // feels; corridors ring longer than small rooms
-        float SpaceDecay(Vector3 p)
+        // v0.6.105: static (only reads the Rooms
+        // table) so the run-start reset below and
+        // Smoke share the exact same decay values
+        static float SpaceDecay(Vector3 p)
         {
             float best = 1.1f;
             for (int i = 0; i < Rooms.Length; i++)
@@ -8424,6 +8438,20 @@ namespace Elandrula
                 if (decay > best) best = decay;
             }
             return best;
+        }
+
+        // v0.6.105 audit: reverbDecay only ever
+        // eased toward the current space while
+        // Playing (0.7/s) and StartGameNow never
+        // reset it, so a new run's first seconds
+        // rang with the previous run's last
+        // space (small room ~1.2 or long corridor
+        // ~2.6 instead of the spawn space 2.1).
+        // A fresh run starts at the spawn decay;
+        // in-run space transitions still ease.
+        static float RunStartReverbDecay(Vector3 spawn)
+        {
+            return SpaceDecay(spawn);
         }
 
         // v0.2.3: how many walls / closed doors sit on
@@ -8459,7 +8487,9 @@ namespace Elandrula
             Vector2 d = b - a;
             if (d.sqrMagnitude < 0.04f) return 0;
             int count = 0;
-            var counted = new HashSet<Door>();
+            // v0.6.105: reused, see field note
+            var counted = occlusionCounted;
+            counted.Clear();
             foreach (var sg in wallSegs)
             {
                 Vector2 c = new Vector2(sg[0], sg[1]);
@@ -8489,7 +8519,8 @@ namespace Elandrula
                     // near this door's frame: the
                     // leaf sweep below must not
                     // count the same door twice
-                    if (Mathf.Abs(along) <= 0.72f)
+                    if (Mathf.Abs(along) <= 0.72f
+                        && !counted.Contains(dr))
                         counted.Add(dr);
                     if (Mathf.Abs(along) <= 0.575f)
                     { gapDoor = dr; break; }
@@ -10153,6 +10184,12 @@ namespace Elandrula
             // layer resyncs under the main track
             musicDepth = 0f;
             musicGapUntil = 0f;
+            // v0.6.105: no previous-space reverb
+            // tail into the opening seconds (see
+            // RunStartReverbDecay); the filters
+            // sync on the first Update write
+            reverbDecay = RunStartReverbDecay(
+                playerT.position);
             // v0.6.37: scream rotation continues
             // across runs (resetting made every
             // run's first encounter segment 1);
