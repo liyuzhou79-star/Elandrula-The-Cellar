@@ -277,7 +277,7 @@ namespace Elandrula
         // pause / settings was hardcoded in three
         // places and could drift from the package;
         // read the package version, const fallback
-        const string AppVersionFallback = "0.6.66";
+        const string AppVersionFallback = "0.6.67";
         static string AppVersion()
         {
             string v = Application.version;
@@ -5671,20 +5671,35 @@ namespace Elandrula
                     "ExitDoorModel");
                 holder.transform.SetParent(
                     transform, false);
-                // v0.6.66 audit: the generated
-                // model's door centre sits at model
-                // x=-0.025, so unshifted clones put
-                // the opening at [-0.547,0.502] and
-                // the leaves met 0.022 off the gap
-                // centre; +0.0222 centres all three
-                // parts (leaves now also clipped at
+                // v0.6.66 audit: leaves clipped at
                 // the centre plane in the model, so
-                // they meet at x=0 instead of
-                // overlapping 0.12m through each
-                // other for the first ~25 degrees)
+                // they meet instead of overlapping
+                // 0.12m through each other for the
+                // first ~25 degrees
+                // v0.6.67 audit: glTFast converts
+                // glTF right-handed to Unity
+                // left-handed by negating X (not
+                // Z), so every model arrives
+                // mirrored left-right. The exit
+                // leaves were placed by raw glb
+                // coordinates: ExitLeafL (raw
+                // x[-0.720,-0.025]) lands at Unity
+                // x[0.025,0.720] yet hung on the
+                // left hinge, i.e. each hinge
+                // dragged the opposite half; the
+                // closed door sat 0.044 east of
+                // centre and the leaves scissored
+                // through each other mid-swing.
+                // Swap the leaves between hinges
+                // and mirror the frame offset
+                // (model opening centre raw
+                // x=-0.025 arrives at +0.0222
+                // scaled): leaves now meet at
+                // x=0, outer edges +-0.618, each
+                // turning on its own hinge.
                 holder.transform.position =
                     exitDoor.pos
-                    + new Vector3(0.0222f, 1.3f, 0f);
+                    + new Vector3(-0.0222f, 1.3f, 0f);
                 PlaceModelClone(exitFrame,
                     holder.transform, sc,
                     Vector3.zero, Vector3.zero);
@@ -5697,12 +5712,12 @@ namespace Elandrula
                         r.enabled = false;
                         noCullRends.Add(r);
                     }
-                PlaceModelClone(exitL, exitDoor.pivot,
+                PlaceModelClone(exitR, exitDoor.pivot,
                     sc, Vector3.zero,
-                    new Vector3(0.5722f, 1.3f, 0f));
-                PlaceModelClone(exitR,
+                    new Vector3(0.5278f, 1.3f, 0f));
+                PlaceModelClone(exitL,
                     exitDoor.pivot2, sc, Vector3.zero,
-                    new Vector3(-0.5278f, 1.3f, 0f));
+                    new Vector3(-0.5722f, 1.3f, 0f));
             }
         }
 
