@@ -318,7 +318,7 @@ namespace Elandrula
         // pause / settings was hardcoded in three
         // places and could drift from the package;
         // read the package version, const fallback
-        const string AppVersionFallback = "0.6.79";
+        const string AppVersionFallback = "0.6.80";
         static string AppVersion()
         {
             string v = Application.version;
@@ -12340,6 +12340,21 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             lbReposRetryAt = 0f; // v0.6.70
         }
 
+        // v0.6.80: occlusion rays to her face /
+        // spawn point stop this far short of the
+        // axis (see the los check); proximity
+        // end/death only counts with line of
+        // sight. Static so Smoke can assert the
+        // decision table by reflection.
+        static float LosRayLength(float dist)
+        {
+            return Mathf.Max(0f, dist - 0.15f);
+        }
+        static bool ProximityEnds(float dist, bool los)
+        {
+            return los && dist < 0.85f;
+        }
+
         void UpdateLookBack(float dt)
         {
             // v0.6.26 audit: raw dt let one 0.333s
@@ -12475,8 +12490,20 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             float ang = Vector3.Angle(camT.forward, toG);
             float dist = toG.magnitude;
             lbAge += dt;
+            // v0.6.80 audit: the los ray stopped
+            // 0.45m short of her face, so a closed
+            // door/wall within that band in front
+            // of her was invisible to the check --
+            // closing a door on her at close range
+            // left los true through the panel and
+            // the stare kept counting to death
+            // against a shut door. She has no
+            // collider and spawn clearance keeps
+            // walls >=0.45m behind her axis, so
+            // stopping 0.15m short still cannot
+            // hit the wall behind her.
             bool los = !Physics.Raycast(camT.position,
-                toG.normalized, dist - 0.45f, ~0,
+                toG.normalized, LosRayLength(dist), ~0,
                 QueryTriggerInteraction.Ignore);
             Vector3 vp = cam.WorldToViewportPoint(face);
             // v0.6.60 user feedback: the old +-8%
@@ -12616,9 +12643,14 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                         new Vector2(w0 * g, h0 * g);
                 }
             }
-            if (!lbSeen && dist < 0.85f)
+            if (!lbSeen && ProximityEnds(dist, los))
             {
                 // backed into her unseen: she was never there
+                // v0.6.80: only with line of sight --
+                // a wall/closed door between at
+                // <0.85m is not backing into her;
+                // the unseen reposition/expiry
+                // paths below govern instead
                 EndEncounter();
                 return;
             }
@@ -12677,6 +12709,19 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             }
             if ((!lbSeen && lbAge > 14f) || dist > 11f) // v0.6.36 pity: unseen wait 7->14s
             {
+                // v0.6.80 audit: seen far (turning
+                // back after the repositions ran
+                // out) then stepping past 11m was
+                // the one escape path with no
+                // scream fade / music gap -- her
+                // scream played out at full volume
+                // after she vanished. Same tail as
+                // every other escape.
+                if (lbSeen)
+                {
+                    lbFade = 0f;
+                    musicGapUntil = Time.time + 2.6f;
+                }
                 EndEncounter();
                 return;
             }
@@ -12697,7 +12742,12 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 }
             }
             else if (los) lbLosLostT = 0f;
-            if (lbSeen && dist < 0.85f)
+            // v0.6.80: proximity death needs line
+            // of sight too -- a door shut between
+            // at <0.85m goes through the los-loss
+            // escape above, not death through
+            // the panel
+            if (lbSeen && ProximityEnds(dist, los))
             {
                 Die();
                 return;
@@ -12947,9 +12997,20 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 return false;
             Vector3 eye = camT.position;
             Vector3 target = pos + Vector3.up * 1.6f;
+            // v0.6.80 audit: same short-ray hole
+            // as the encounter los check, worse:
+            // stopping 0.5m short let candidates
+            // just behind a closed door/wall
+            // (sphere clearance puts the panel
+            // ~0.45m from the axis) pass as
+            // visible and spawn sealed on the
+            // far side. 0.15m short still cannot
+            // reach the wall behind the candidate
+            // (clearance >=0.45m).
             if (Physics.Raycast(eye,
                     (target - eye).normalized,
-                    Vector3.Distance(eye, target) - 0.5f, ~0,
+                    LosRayLength(Vector3.Distance(
+                        eye, target)), ~0,
                     QueryTriggerInteraction.Ignore))
                 return false;
             return true;

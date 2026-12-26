@@ -445,6 +445,38 @@ namespace Elandrula.EditorTools
             }
             Debug.Log("[ElandrulaSmoke] "
                 + "guardedClickOk=" + guardedClickOk);
+            // v0.6.80: occlusion rays stop 0.15m
+            // short of her axis (was 0.45/0.5m, a
+            // closed door in that band read as
+            // clear line of sight) and proximity
+            // end/death requires line of sight.
+            // Assert the decision table.
+            bool losRayOk = false;
+            {
+                var gt = typeof(Elandrula.ElandrulaGame);
+                var rbf4 = System.Reflection
+                    .BindingFlags.NonPublic
+                    | System.Reflection.BindingFlags.Static;
+                var lenM = gt.GetMethod("LosRayLength", rbf4);
+                var proxM = gt.GetMethod("ProximityEnds", rbf4);
+                if (lenM != null && proxM != null)
+                {
+                    float l1 = (float)lenM.Invoke(null,
+                        new object[] { 1.2f });
+                    float l2 = (float)lenM.Invoke(null,
+                        new object[] { 0.1f });
+                    bool p1 = (bool)proxM.Invoke(null,
+                        new object[] { 0.8f, true });
+                    bool p2 = (bool)proxM.Invoke(null,
+                        new object[] { 0.8f, false });
+                    bool p3 = (bool)proxM.Invoke(null,
+                        new object[] { 0.9f, true });
+                    losRayOk = Mathf.Abs(l1 - 1.05f) < 0.001f
+                        && l2 == 0f && p1 && !p2 && !p3;
+                }
+                Debug.Log("[ElandrulaSmoke] losRayOk="
+                    + losRayOk);
+            }
             bool player = GameObject.Find("Player") != null;
             bool ghost = GameObject.Find("Ghost") != null;
             bool canvas = GameObject.Find("Canvas") != null;
@@ -472,7 +504,7 @@ namespace Elandrula.EditorTools
                     && spawnSpheresOk && west1RoomOk
                     && wallsMergedOk && exitLockOk
                     && cullRadOk && knobLatchOk
-                    && guardedClickOk
+                    && guardedClickOk && losRayOk
                     && shelfCount == 0
                     ? 0 : 2);
         }
