@@ -277,7 +277,7 @@ namespace Elandrula
         // pause / settings was hardcoded in three
         // places and could drift from the package;
         // read the package version, const fallback
-        const string AppVersionFallback = "0.6.74";
+        const string AppVersionFallback = "0.6.75";
         static string AppVersion()
         {
             string v = Application.version;
@@ -5251,7 +5251,22 @@ namespace Elandrula
         // room rect containing a preset point
         float[] RoomOf(float x, float z)
         {
-            for (int i = RoomStart; i < Rooms.Length; i++)
+            // v0.6.75 audit: the 28 rooms start at
+            // Rooms[55] (west1, 5x4 like east1, one
+            // door like every room; 28 rooms + exit
+            // = 29 doors), but RoomStart is 56, so
+            // west1 counted as corridor here and
+            // its preset 2/4/6 books fell back to
+            // the raw preset point mid-room instead
+            // of a corner like the other 81. Start
+            // one rect earlier; no other preset
+            // point falls in that rect. RoomStart
+            // itself stays: atmosphere generation
+            // splits corridor/room by it on one rng
+            // sequence, moving the boundary would
+            // reshuffle decal layout map-wide.
+            for (int i = RoomStart - 1;
+                i < Rooms.Length; i++)
             {
                 var r = Rooms[i];
                 if (x >= r[0] && x <= r[2]

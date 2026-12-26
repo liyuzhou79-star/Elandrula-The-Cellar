@@ -208,6 +208,30 @@ namespace Elandrula.EditorTools
                     ~0, QueryTriggerInteraction.Ignore);
             Debug.Log("[ElandrulaSmoke] spawnSpheresOk="
                 + spawnSpheresOk);
+            // v0.6.75: west1 is Rooms[55], one rect
+            // before RoomStart=56; RoomOf missed it
+            // and preset 2/4/6 west1 books landed
+            // mid-room instead of a corner. The
+            // preset-2 west1 point (raw -30.3,1.6,
+            // scaled x1.3) must resolve to a room.
+            bool west1RoomOk = false;
+            var game = Object.FindFirstObjectByType
+                <Elandrula.ElandrulaGame>();
+            if (game != null)
+            {
+                var roomOf = typeof(Elandrula
+                    .ElandrulaGame).GetMethod("RoomOf",
+                    System.Reflection.BindingFlags
+                        .NonPublic
+                    | System.Reflection.BindingFlags
+                        .Instance);
+                if (roomOf != null)
+                    west1RoomOk = roomOf.Invoke(game,
+                        new object[] { -39.39f, 2.08f })
+                        != null;
+            }
+            Debug.Log("[ElandrulaSmoke] west1RoomOk="
+                + west1RoomOk);
             bool player = GameObject.Find("Player") != null;
             bool ghost = GameObject.Find("Ghost") != null;
             bool canvas = GameObject.Find("Canvas") != null;
@@ -232,7 +256,7 @@ namespace Elandrula.EditorTools
                     && titleFont.Contains("Scrawling")
                     && screamOk && sighOk && symOk && headOk
                     && bloodEdgeOk // v0.6.74: computed but never asserted
-                    && spawnSpheresOk
+                    && spawnSpheresOk && west1RoomOk
                     ? 0 : 2);
         }
     }
