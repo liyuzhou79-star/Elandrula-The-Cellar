@@ -1280,6 +1280,53 @@ namespace Elandrula.EditorTools
             {
                 winLineOk = false;
             }
+            // v0.6.99: glide advance is rate-
+            // capped per frame (blocked glide
+            // cannot bank distance and jump the
+            // wall corner); vein pulse waveform
+            // bounds (phase accumulates in
+            // production, never Time.time*Hz)
+            bool glideOk = false;
+            bool veinPulseOk = false;
+            try
+            {
+                var gtL = typeof(Elandrula.ElandrulaGame);
+                var rbfL = System.Reflection
+                    .BindingFlags.NonPublic
+                    | System.Reflection.BindingFlags
+                        .Static;
+                var mG = gtL.GetMethod(
+                    "GlideAdvance", rbfL);
+                var mP2 = gtL.GetMethod(
+                    "VeinPulse", rbfL);
+                float G(float c, float tg, float dt) =>
+                    mG != null ? (float)mG.Invoke(
+                        null, new object[] { c, tg, dt })
+                        : -1f;
+                float P2(float ph) =>
+                    mP2 != null ? (float)mP2.Invoke(
+                        null, new object[] { ph }) : -1f;
+                glideOk = mG != null
+                    && G(0f, 0.3f, 1f / 60f) < 0.006f
+                    && G(0f, 0.3f, 0.1f) <= 0.0301f
+                    && G(0.29f, 0.3f, 1f) == 0.3f
+                    && G(0.1f, 0.1f, 0.1f) == 0.1f
+                    && G(0f, 0f, 0.1f) == 0f
+                    && G(0f, 0.3f, 0f) == 0f;
+                veinPulseOk = mP2 != null
+                    && P2(1.5707963f) > 0.999f
+                    && P2(4.712389f) > 0.819f
+                    && P2(4.712389f) < 0.821f
+                    && P2(0f) > 0.86f && P2(0f) < 0.87f;
+                Debug.Log("[ElandrulaSmoke] "
+                    + "glideOk=" + glideOk
+                    + " veinPulseOk=" + veinPulseOk);
+            }
+            catch
+            {
+                glideOk = false;
+                veinPulseOk = false;
+            }
             bool player = GameObject.Find("Player") != null;
             // v0.6.95: she is inactive in the menu
             // by design (picture menu); Find
@@ -1339,6 +1386,7 @@ namespace Elandrula.EditorTools
                     && doorSwayOk && doorShakeOk
                     && sliderHandleOk && bootLabelOk
                     && winLineOk
+                    && glideOk && veinPulseOk
                     && shelfCount == 0
                     ? 0 : 2);
         }

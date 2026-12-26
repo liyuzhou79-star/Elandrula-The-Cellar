@@ -580,6 +580,37 @@ namespace Elandrula
                 && z < -37.0f
                 && Mathf.Abs(x) < 1.3f;
         }
+        // v0.6.99 audit: the seen glide target
+        // adv came from elapsed time and only
+        // the endpoint was clearance-checked.
+        // Blocked by a wall corner she stood
+        // still while adv kept growing, then
+        // jumped the whole banked distance
+        // (up to 0.3m) in one frame through
+        // the corner that had blocked her.
+        // Cap each frame's advance at the
+        // glide rate; total / direction /
+        // 0.95m floor unchanged.
+        static float GlideAdvance(float current,
+            float target, float dt)
+        {
+            return Mathf.Min(target,
+                current + 0.3f * Mathf.Max(0f, dt));
+        }
+        // v0.6.99 audit: vein pulse phase was
+        // Sin(Time.time * beatHz) with beatHz
+        // rising 0.9 -> 1.8 as the stare
+        // deepens, so the phase rate carried
+        // a Time.time * d(beatHz)/dt term --
+        // minutes into a session the pulse
+        // flickered frame to frame instead
+        // of beating. Phase now accumulates
+        // dt * beatHz; waveform unchanged.
+        static float VeinPulse(float phase)
+        {
+            return 0.82f + 0.18f * Mathf.Pow(
+                0.5f + 0.5f * Mathf.Sin(phase), 2f);
+        }
         // v0.6.96 audit: half-open air sway
         // (v0.2.6) required |angle-target|<0.01
         // with angle in 0.26..1.22, but target
@@ -747,7 +778,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.98";
+        const string AppVersionFallback = "0.6.99";
         static string AppVersion()
         {
             string v = Application.version;
@@ -826,6 +857,7 @@ namespace Elandrula
         // model-ready flag (see UpdateLookBack)
         float lbGapStart, lbRetryUntil, lbTwPhase;
         float lbGlideMax, lbGlideAdv;
+        float lbBeatPhase; // v0.6.99 vein pulse phase
         // v0.6.60 user feedback: forced lock-on
         // phase on seen (crosshair whipped onto
         // her face before normal adsorption),
@@ -13293,6 +13325,7 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                     lbGlideAdv = 0f;
                 }
                 veinFadeK = 1f;
+                lbBeatPhase = 0f; // v0.6.99
                 veinRoot.SetActive(true);
                 foreach (var img in veinImgs)
                     img.color = new Color(0.72f, 0.03f, 0.03f, 0.92f);
@@ -13369,8 +13402,10 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 // monotonic, and a candidate that
                 // fails the not-in-wall sphere
                 // leaves her where she stands.
-                float adv = Mathf.Min(0.3f * ak,
-                    lbGlideMax);
+                float adv = GlideAdvance(
+                    lbGlideAdv,
+                    Mathf.Min(0.3f * ak,
+                        lbGlideMax), dt); // v0.6.99
                 if (adv > lbGlideAdv)
                 {
                     Vector3 cand = lbSpawnPos
@@ -13391,10 +13426,11 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 float creep = Mathf.Clamp01(
                     lbStare / 2.2f);
                 float beatHz = 0.9f + creep * 0.9f;
-                float pulse = 0.82f + 0.18f * Mathf.Pow(
-                    0.5f + 0.5f * Mathf.Sin(
-                        Time.time * beatHz * 6.283f),
-                    2f);
+                lbBeatPhase = Mathf.Repeat(
+                    lbBeatPhase
+                    + dt * beatHz * 6.2831853f,
+                    6.2831853f); // v0.6.99
+                float pulse = VeinPulse(lbBeatPhase);
                 for (int i = 0; i < veinImgs.Length; i++)
                 {
                     var img = veinImgs[i];
