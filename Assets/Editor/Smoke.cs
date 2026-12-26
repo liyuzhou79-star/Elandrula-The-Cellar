@@ -1825,6 +1825,51 @@ namespace Elandrula.EditorTools
                 slowPhaseOk = false;
                 steadyTransformOk = false;
             }
+            // v0.6.107: range escape (11m) and
+            // proximity death (0.85m + los) wait
+            // for the forced lock-on like every
+            // other escape/death check; values
+            // and the unseen paths unchanged
+            bool lockGuardOk = false;
+            try
+            {
+                var gtL = typeof(Elandrula.ElandrulaGame);
+                var rbfL = System.Reflection
+                    .BindingFlags.NonPublic
+                    | System.Reflection.BindingFlags
+                        .Static;
+                var mRange = gtL.GetMethod(
+                    "RangeEscapeEnds", rbfL);
+                var mProx = gtL.GetMethod(
+                    "ProximityDeathEnds", rbfL);
+                bool RE(float d, bool lk) =>
+                    mRange != null && (bool)mRange
+                        .Invoke(null, new object[]
+                            { d, lk });
+                bool PD(float d, bool los, bool lk) =>
+                    mProx != null && (bool)mProx
+                        .Invoke(null, new object[]
+                            { d, los, lk });
+                lockGuardOk = mRange != null
+                    && mProx != null
+                    // range: past 11m ends it,
+                    // unless the lock is running
+                    && RE(11.01f, false)
+                    && !RE(11.01f, true)
+                    && !RE(11f, false)
+                    && !RE(5f, false)
+                    // proximity: close + los dies,
+                    // unless the lock is running;
+                    // no los never dies
+                    && PD(0.84f, true, false)
+                    && !PD(0.84f, true, true)
+                    && !PD(0.84f, false, false)
+                    && !PD(0.85f, true, false)
+                    && !PD(2f, true, false);
+                Debug.Log("[ElandrulaSmoke] "
+                    + "lockGuardOk=" + lockGuardOk);
+            }
+            catch { lockGuardOk = false; }
             bool player = GameObject.Find("Player") != null;
             // v0.6.95: she is inactive in the menu
             // by design (picture menu); Find
@@ -1894,6 +1939,7 @@ namespace Elandrula.EditorTools
                     && reverbResetOk
                     && slowPhaseOk
                     && steadyTransformOk
+                    && lockGuardOk
                     && shelfCount == 0
                     ? 0 : 2);
         }

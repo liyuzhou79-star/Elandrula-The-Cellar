@@ -1102,7 +1102,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.106";
+        const string AppVersionFallback = "0.6.107";
         static string AppVersion()
         {
             string v = Application.version;
@@ -13702,6 +13702,42 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
         {
             return los && dist < 0.85f;
         }
+        // v0.6.107 audit: the forced lock-on
+        // suspends escape checks until the
+        // crosshair lands (stare, fast swipe,
+        // side timer and los-loss all wait),
+        // but the two range checks above the
+        // lock branch did not. Seen at ~10.9m
+        // while sprinting away, crossing 11m
+        // during the whip ended the encounter
+        // mid-lock: she vanished in plain
+        // sight with the view still being
+        // yanked onto her. Seen close while
+        // sprinting toward her (spawn can be
+        // 1.2m out), joystick momentum alone
+        // covers the 0.35m to the proximity
+        // line inside the lock window, so
+        // the player died with escape still
+        // suspended and no input able to
+        // save the run. Both range verdicts
+        // now wait for the lock like every
+        // other escape/death check; the
+        // frame the lock lands they apply
+        // exactly as before (11m / 0.85m /
+        // los values unchanged), and the
+        // unseen paths (never locking) are
+        // untouched.
+        static bool RangeEscapeEnds(float dist,
+            bool locking)
+        {
+            return dist > 11f && !locking;
+        }
+        static bool ProximityDeathEnds(float dist,
+            bool los, bool locking)
+        {
+            return ProximityEnds(dist, los)
+                && !locking;
+        }
 
         // v0.6.82: twitch amplitude ramp after
         // she is seen (see the twitch block).
@@ -14127,7 +14163,9 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                     }
                 }
             }
-            if ((!lbSeen && lbAge > 14f) || dist > 11f) // v0.6.36 pity: unseen wait 7->14s
+            if ((!lbSeen && lbAge > 14f)
+                || RangeEscapeEnds(dist,
+                    lbLocking)) // v0.6.36 pity: unseen wait 7->14s; v0.6.107 lock waits
             {
                 // v0.6.80 audit: seen far (turning
                 // back after the repositions ran
@@ -14167,7 +14205,8 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             // at <0.85m goes through the los-loss
             // escape above, not death through
             // the panel
-            if (lbSeen && ProximityEnds(dist, los))
+            if (lbSeen && ProximityDeathEnds(
+                    dist, los, lbLocking))
             {
                 Die();
                 return;
