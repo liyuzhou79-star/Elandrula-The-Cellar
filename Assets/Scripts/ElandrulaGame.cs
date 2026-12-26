@@ -480,11 +480,26 @@ namespace Elandrula
         // corner the spawn check would have
         // rejected. One shared table + check for
         // both paths; heights/radii unchanged.
+        // v0.6.98 audit: the head sphere sat at
+        // y=1.75 r=0.38, top 2.13, but every
+        // door lintel's underside is 2.05 (door
+        // opening, panel and her own height are
+        // all 2.05) with its collider kept, so
+        // a candidate centred in a doorway
+        // always intersected the lintel box
+        // (centre-to-box 0.30 < 0.38) and she
+        // could never stand in a doorway -- the
+        // exact spot a look-back after leaving
+        // a room should find her; the glide
+        // through a doorway was blocked the
+        // same way. Centre 1.66 puts the top at
+        // 2.04, 1cm under the lintel; radius
+        // (horizontal clearance) unchanged.
         static readonly float[][] GhostClearSpheres =
         {
             new float[] { 1.1f, 0.45f },
             new float[] { 0.46f, 0.42f },
-            new float[] { 1.75f, 0.38f },
+            new float[] { 1.66f, 0.38f },
         };
         static bool GhostPosClear(Vector3 pos)
         {
@@ -546,6 +561,24 @@ namespace Elandrula
             bool los, float dist)
         {
             return onScreen && los && dist <= 11f;
+        }
+        // v0.6.98 audit: the win line was tested
+        // after UpdateLookBack, so backing out
+        // of the exit facing her with the full
+        // deposit, the frame that crossed
+        // z=-37.0 could still Die first (stare
+        // reaching 2.2s, or proximity) and the
+        // run settled as death with the player
+        // already through the doorway -- v0.6.76
+        // stepping through settles at once.
+        // The test now runs before the encounter
+        // update; values unchanged.
+        static bool WinReached(int deposited,
+            float z, float x)
+        {
+            return deposited >= BooksTotal
+                && z < -37.0f
+                && Mathf.Abs(x) < 1.3f;
         }
         // v0.6.96 audit: half-open air sway
         // (v0.2.6) required |angle-target|<0.01
@@ -714,7 +747,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.97";
+        const string AppVersionFallback = "0.6.98";
         static string AppVersion()
         {
             string v = Application.version;
@@ -12365,15 +12398,6 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             playerT.rotation = Quaternion.Euler(0f, yaw, 0f);
             RefreshInteract();
             UpdatePickups();
-            UpdateLookBack(dt);
-            // v0.6.56 audit: Die inside
-            // UpdateLookBack flips state to Dead;
-            // the sigh timer still ran that frame
-            // and a due sigh sounded over the
-            // death fade. Nothing below runs once
-            // the run has ended.
-            if (state != State.Playing) return;
-            UpdateChildSigh(dt);
             // v0.6.18 audit: win line checked position
             // only; with the exit door openable in the
             // scene version, walking out with zero
@@ -12387,10 +12411,26 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             // view at -37.55) settles the run at
             // once. Short of 8 books the door is
             // locked dead and cannot be opened.
-            if (deposited >= BooksTotal
-                && playerT.position.z < -37.0f
-                && Mathf.Abs(playerT.position.x) < 1.3f)
+            // v0.6.98: tested before the encounter
+            // update (see WinReached) so crossing
+            // the line cannot be pre-empted by a
+            // same-frame stare/proximity death.
+            if (WinReached(deposited,
+                    playerT.position.z,
+                    playerT.position.x))
+            {
                 Win();
+                return;
+            }
+            UpdateLookBack(dt);
+            // v0.6.56 audit: Die inside
+            // UpdateLookBack flips state to Dead;
+            // the sigh timer still ran that frame
+            // and a due sigh sounded over the
+            // death fade. Nothing below runs once
+            // the run has ended.
+            if (state != State.Playing) return;
+            UpdateChildSigh(dt);
         }
 
         // v0.1.1: gen-1 (Inside, Still) current touch logic,

@@ -1060,8 +1060,15 @@ namespace Elandrula.EditorTools
                     && spheres[0][1] == 0.45f
                     && spheres[1][0] == 0.46f
                     && spheres[1][1] == 0.42f
-                    && spheres[2][0] == 1.75f
-                    && spheres[2][1] == 0.38f;
+                    // v0.6.98: head centre 1.66,
+                    // top 2.04 under the 2.05
+                    // lintel underside, so a
+                    // doorway-centre candidate
+                    // can clear
+                    && spheres[2][0] == 1.66f
+                    && spheres[2][1] == 0.38f
+                    && spheres[2][0] + spheres[2][1]
+                        < 2.05f;
                 var mK = gtF.GetMethod(
                     "KnobTurnEuler", rbfF);
                 Vector3 K(bool h, float t) =>
@@ -1239,6 +1246,40 @@ namespace Elandrula.EditorTools
                 sliderHandleOk = false;
                 bootLabelOk = false;
             }
+            // v0.6.98: win line decision table
+            // (full deposit + past z=-37 + inside
+            // the exit strip; tested before the
+            // encounter update in production)
+            bool winLineOk = false;
+            try
+            {
+                var gtK = typeof(Elandrula.ElandrulaGame);
+                var mW2 = gtK.GetMethod(
+                    "WinReached",
+                    System.Reflection.BindingFlags.NonPublic
+                        | System.Reflection.BindingFlags
+                            .Static);
+                bool W2(int dep, float z, float x) =>
+                    mW2 != null && (bool)mW2.Invoke(
+                        null, new object[] { dep, z, x });
+                winLineOk = mW2 != null
+                    && W2(8, -37.01f, 0f)
+                    && W2(8, -37.5f, 1.29f)
+                    && W2(8, -37.5f, -1.29f)
+                    && W2(14, -37.5f, 0f)
+                    && !W2(7, -37.5f, 0f)
+                    && !W2(0, -37.5f, 0f)
+                    && !W2(8, -37.0f, 0f)
+                    && !W2(8, -36.9f, 0f)
+                    && !W2(8, -37.5f, 1.3f)
+                    && !W2(8, -37.5f, -2f);
+                Debug.Log("[ElandrulaSmoke] "
+                    + "winLineOk=" + winLineOk);
+            }
+            catch
+            {
+                winLineOk = false;
+            }
             bool player = GameObject.Find("Player") != null;
             // v0.6.95: she is inactive in the menu
             // by design (picture menu); Find
@@ -1297,6 +1338,7 @@ namespace Elandrula.EditorTools
                     && seenAdmitOk
                     && doorSwayOk && doorShakeOk
                     && sliderHandleOk && bootLabelOk
+                    && winLineOk
                     && shelfCount == 0
                     ? 0 : 2);
         }
