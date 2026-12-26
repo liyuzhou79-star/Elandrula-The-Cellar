@@ -617,6 +617,66 @@ namespace Elandrula.EditorTools
                     + terminalWriteOk);
             }
             catch { terminalWriteOk = false; }
+            // v0.6.86: camera stops behind the
+            // opaque pause panel / end sheet
+            // (v0.6.58 family), and an adopted
+            // joystick finger gets the pressed
+            // visual. Decision table + helper
+            // behaviour on throwaway Images.
+            bool overlayCamOk = false;
+            bool joyVisualOk = false;
+            try
+            {
+                var gt8 = typeof(Elandrula.ElandrulaGame);
+                var rbf8 = System.Reflection
+                    .BindingFlags.NonPublic
+                    | System.Reflection.BindingFlags
+                        .Static;
+                var mC = gt8.GetMethod(
+                    "OverlayCamEnabled", rbf8);
+                bool c0 = (bool)mC.Invoke(null,
+                    new object[] { true, true });
+                bool c1 = (bool)mC.Invoke(null,
+                    new object[] { false, true });
+                bool c2 = (bool)mC.Invoke(null,
+                    new object[] { true, false });
+                bool c3 = (bool)mC.Invoke(null,
+                    new object[] { false, false });
+                overlayCamOk = mC != null && !c0
+                    && c1 && !c2 && !c3;
+                var mJ = gt8.GetMethod(
+                    "ShowJoyVisual", rbf8);
+                var jb = new GameObject("SmokeJoyBase",
+                    typeof(UnityEngine.UI.Image));
+                var jk = new GameObject("SmokeJoyKnob",
+                    typeof(UnityEngine.UI.Image));
+                var jbi = jb.GetComponent<
+                    UnityEngine.UI.Image>();
+                var jki = jk.GetComponent<
+                    UnityEngine.UI.Image>();
+                jbi.color = new Color(1f, 1f, 1f,
+                    0.92f);
+                jki.color = new Color(1f, 1f, 1f,
+                    0.97f);
+                jb.SetActive(false);
+                jk.SetActive(false);
+                mJ.Invoke(null,
+                    new object[] { jbi, jki });
+                joyVisualOk = mJ != null
+                    && jb.activeSelf && jk.activeSelf
+                    && jbi.color.a == 1f
+                    && jki.color.a == 1f;
+                Object.Destroy(jb);
+                Object.Destroy(jk);
+                Debug.Log("[ElandrulaSmoke] "
+                    + "overlayCamOk=" + overlayCamOk
+                    + " joyVisualOk=" + joyVisualOk);
+            }
+            catch
+            {
+                overlayCamOk = false;
+                joyVisualOk = false;
+            }
             bool player = GameObject.Find("Player") != null;
             bool ghost = GameObject.Find("Ghost") != null;
             bool canvas = GameObject.Find("Canvas") != null;
@@ -647,6 +707,7 @@ namespace Elandrula.EditorTools
                     && guardedClickOk && losRayOk && tileUvOk
                     && twitchRampOk && modelPlaceOk
                     && endAudioOk && terminalWriteOk
+                    && overlayCamOk && joyVisualOk
                     && shelfCount == 0
                     ? 0 : 2);
         }

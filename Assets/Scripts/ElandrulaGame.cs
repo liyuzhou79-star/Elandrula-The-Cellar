@@ -342,11 +342,55 @@ namespace Elandrula
             sr.velocity = Vector2.zero;
             sr.verticalNormalizedPosition = 1f;
         }
+        // v0.6.86 audit: v0.6.58 stopped the
+        // camera rendering behind the opaque
+        // menu picture / intro / boot cover,
+        // but pause and the end screen were
+        // missed -- the pause panel is solid
+        // black and the end sheet is opaque
+        // once its fade lands, yet the camera
+        // kept rendering the whole cellar +
+        // post at full refresh behind both,
+        // not one pixel of it visible. The
+        // camera only earns its frame while
+        // playing with no opaque overlay up;
+        // the AudioListener is a separate
+        // component and menu already proved
+        // overlay UI displays with no camera.
+        static bool OverlayCamEnabled(
+            bool opaqueOverlay, bool playing)
+        {
+            return playing && !opaqueOverlay;
+        }
+        // v0.6.86 audit: a joystick finger
+        // that began during the PLAY fade /
+        // focus loss and was adopted in game
+        // (v0.6.3) never got the pressed
+        // visual a Began finger gets -- the
+        // base/knob stayed at the released
+        // dim (0.92/0.97) while the thumb
+        // was actively moving the player,
+        // until lift and re-press. Both
+        // registration paths share this.
+        static void ShowJoyVisual(Image baseImg,
+            Image knobImg)
+        {
+            if (baseImg != null)
+            {
+                baseImg.gameObject.SetActive(true);
+                baseImg.color = Color.white;
+            }
+            if (knobImg != null)
+            {
+                knobImg.gameObject.SetActive(true);
+                knobImg.color = Color.white;
+            }
+        }
         // v0.6.25 audit: version shown in menu /
         // pause / settings was hardcoded in three
         // places and could drift from the package;
         // read the package version, const fallback
-        const string AppVersionFallback = "0.6.85";
+        const string AppVersionFallback = "0.6.86";
         static string AppVersion()
         {
             string v = Application.version;
@@ -9625,6 +9669,12 @@ namespace Elandrula
                 if (countText != null)
                     countText.gameObject.SetActive(false);
                 pauseRoot.SetActive(true);
+                // v0.6.86: solid-black panel up,
+                // stop rendering the cellar
+                // behind it (see OverlayCamEnabled)
+                if (cam != null)
+                    cam.enabled = OverlayCamEnabled(
+                        true, state == State.Playing);
                 ResetScroll(pauseScrollRect);
                 SetEventSourcesPaused(true);
             }
@@ -9636,6 +9686,9 @@ namespace Elandrula
                 if (countText != null)
                     countText.gameObject.SetActive(true);
                 pauseRoot.SetActive(false);
+                if (cam != null)
+                    cam.enabled = OverlayCamEnabled(
+                        false, state == State.Playing);
                 SetEventSourcesPaused(false);
             }
             pauseTransition = false;
@@ -12013,12 +12066,8 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                             joyOrigin = new Vector2(
                                 278f * uiScale, 278f * uiScale);
                             joyRaw = Vector2.zero;
-                            joyBase.gameObject.SetActive(true);
-                            joyKnob.gameObject.SetActive(true);
-                            joyKnob.color = new Color(
-                                1f, 1f, 1f, 1f);
-                            joyBase.color = new Color(
-                                1f, 1f, 1f, 1f);
+                            ShowJoyVisual(joyBase,
+                                joyKnob); // v0.6.86
                         }
                         else if (t.position.x
                                 >= Screen.width * 0.45f
@@ -12064,6 +12113,11 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                                     278f * uiScale2,
                                     278f * uiScale2);
                                 joyRaw = Vector2.zero;
+                                // v0.6.86: adopted
+                                // finger gets the
+                                // pressed visual too
+                                ShowJoyVisual(joyBase,
+                                    joyKnob);
                             }
                             else if (t.position.x
                                     >= Screen.width * 0.45f
@@ -13415,6 +13469,16 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 : new Color(0.85f, 0.82f, 0.78f);
             endRoot.SetActive(true);
             veinRoot.SetActive(false);
+            // v0.6.86: the black/white sheet is
+            // opaque now and the end layer sits
+            // on it; stop rendering the cellar
+            // behind it. ShowMenu keeps the
+            // camera off, StartGameNow is the
+            // only route back to Playing and
+            // turns it on under the fade.
+            if (cam != null)
+                cam.enabled = OverlayCamEnabled(
+                    true, false);
         }
 
         // ---------- Tuxun intro v10 (gen-1 layers/timing) ----------
