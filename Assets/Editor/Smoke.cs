@@ -1198,6 +1198,47 @@ namespace Elandrula.EditorTools
                 doorSwayOk = false;
                 doorShakeOk = false;
             }
+            // v0.6.97: slider handle sizeDelta.y
+            // must be 0 (Slider stretches handle
+            // anchors full-height over the 48-tall
+            // HandleArea; 48 there rendered 96
+            // tall). Restart cover label carries
+            // the boot stage, empty stage bare.
+            bool sliderHandleOk = false;
+            bool bootLabelOk = false;
+            try
+            {
+                var gtJ = typeof(Elandrula.ElandrulaGame);
+                var rbfJ = System.Reflection
+                    .BindingFlags.NonPublic
+                    | System.Reflection.BindingFlags
+                        .Static;
+                var mH = gtJ.GetMethod(
+                    "SliderHandleSizeDelta", rbfJ);
+                var mB = gtJ.GetMethod(
+                    "BootLoadLabel", rbfJ);
+                var sd = mH != null
+                    ? (Vector2)mH.Invoke(null, null)
+                    : Vector2.zero;
+                string B(string s) => mB != null
+                    ? (string)mB.Invoke(null,
+                        new object[] { s }) : null;
+                sliderHandleOk = mH != null
+                    && sd.x == 48f && sd.y == 0f;
+                bootLabelOk = mB != null
+                    && B("") == "正在打开地窖…"
+                    && B(null) == "正在打开地窖…"
+                    && B("地窖")
+                        == "正在打开地窖… 地窖";
+                Debug.Log("[ElandrulaSmoke] "
+                    + "sliderHandleOk=" + sliderHandleOk
+                    + " bootLabelOk=" + bootLabelOk);
+            }
+            catch
+            {
+                sliderHandleOk = false;
+                bootLabelOk = false;
+            }
             bool player = GameObject.Find("Player") != null;
             // v0.6.95: she is inactive in the menu
             // by design (picture menu); Find
@@ -1255,6 +1296,7 @@ namespace Elandrula.EditorTools
                     && steadyWriteOk
                     && seenAdmitOk
                     && doorSwayOk && doorShakeOk
+                    && sliderHandleOk && bootLabelOk
                     && shelfCount == 0
                     ? 0 : 2);
         }

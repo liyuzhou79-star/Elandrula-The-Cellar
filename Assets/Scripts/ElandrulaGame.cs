@@ -578,6 +578,39 @@ namespace Elandrula
             return Mathf.Sin(phaseDelta) * 0.05f
                 * Mathf.Max(0f, left / 0.55f);
         }
+        // v0.6.97 audit: the slider handle was
+        // sized 48x48 via sizeDelta, but Unity
+        // Slider rewrites the handle anchors to
+        // a horizontal point with full vertical
+        // span of the 48-tall HandleArea, so
+        // the handle actually rendered 48 wide
+        // x 96 tall -- not the round-ish 48x48
+        // in the design note, and poking 16
+        // units past the 64-tall slider row on
+        // both sides. sizeDelta.y must be 0;
+        // the full-height anchor supplies 48.
+        // Travel / fill / value mapping are
+        // unchanged.
+        static Vector2 SliderHandleSizeDelta()
+        {
+            return new Vector2(48f, 0f);
+        }
+        // v0.6.97 audit: the intro loading line
+        // shows the boot stage, but the restart
+        // cover line (bootLoadText, shown when
+        // a death/win restart skips the intro)
+        // was the static text written at
+        // BuildUI and never followed bootStage,
+        // so the whole rebuild read as one
+        // stageless line that looked hung. One
+        // label for both covers; an empty
+        // stage leaves no trailing space.
+        static string BootLoadLabel(string stage)
+        {
+            return string.IsNullOrEmpty(stage)
+                ? "正在打开地窖…"
+                : "正在打开地窖… " + stage;
+        }
         // v0.6.86 audit: v0.6.58 stopped the
         // camera rendering behind the opaque
         // menu picture / intro / boot cover,
@@ -681,7 +714,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.96";
+        const string AppVersionFallback = "0.6.97";
         static string AppVersion()
         {
             string v = Application.version;
@@ -1519,9 +1552,21 @@ namespace Elandrula
         // the coroutine and leave the black cover
         // up forever (device black screen); log
         // stage + cost so a slow stage is visible
-        void BootStage(string label, Action build)
+        // v0.6.97: keep the restart cover line
+        // on the current stage (see BootLoadLabel)
+        void SetBootStage(string label)
         {
             bootStage = label;
+            if (bootLoadText != null
+                && bootLoadText.gameObject.activeSelf
+                && TextNeedsWrite(bootLoadText.text,
+                    BootLoadLabel(label)))
+                bootLoadText.text = BootLoadLabel(label);
+        }
+
+        void BootStage(string label, Action build)
+        {
+            SetBootStage(label);
             float t0 = Time.realtimeSinceStartup;
             try { build(); }
             catch (Exception e)
@@ -1576,7 +1621,7 @@ namespace Elandrula
             // behind the black cover + loading line.
             while (state == State.Intro && !introAnimDone)
                 yield return null;
-            bootStage = "材质";
+            SetBootStage("材质");
             float bootT0 = Time.realtimeSinceStartup;
             yield return BootSlice("材质", LoadMaterialsRoutine());
             Debug.Log("[Elandrula] boot stage 材质 "
@@ -1590,7 +1635,7 @@ namespace Elandrula
                 BuildPostFX();
             });
             yield return null;
-            bootStage = "氛围";
+            SetBootStage("氛围");
             bootT0 = Time.realtimeSinceStartup;
             yield return BootSlice("氛围", BuildAtmosphereRoutine());
             Debug.Log("[Elandrula] boot stage 氛围 "
@@ -1646,7 +1691,7 @@ namespace Elandrula
                         new Color(0f, 0f, 0f, 0f);
             }
             if (introRunning) state = State.Intro;
-            bootStage = "";
+            SetBootStage("");
             bootDone = true;
             Debug.Log("[Elandrula] boot done menuActive="
                 + (menuRoot != null && menuRoot.activeSelf)
@@ -8657,7 +8702,7 @@ namespace Elandrula
                 new Color(0.92f, 0.90f, 0.85f, 0.98f));
             handle.raycastTarget = true;
             var hrt = handle.rectTransform;
-            hrt.sizeDelta = new Vector2(48f, 48f);
+            hrt.sizeDelta = SliderHandleSizeDelta(); // v0.6.97
             var slider = go.GetComponent<Slider>();
             slider.minValue = 0f;
             slider.maxValue = 1f;
@@ -14124,7 +14169,7 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                     && t - bgFadeStart >= 0.30f) break;
                 string loadNext = t >= 9.70f
                         && !bootDone
-                    ? "正在打开地窖… " + bootStage : "";
+                    ? BootLoadLabel(bootStage) : "";
                 if (TextNeedsWrite(
                         loadText.text, loadNext))
                     loadText.text = loadNext;
