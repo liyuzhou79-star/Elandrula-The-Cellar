@@ -415,6 +415,36 @@ namespace Elandrula
             if (distSq < radius * radius) f |= 2;
             return f;
         }
+        // v0.6.91 audit: menu word hotspots ride
+        // the FitInParent menu picture (v0.6.45)
+        // but kept a fixed canvas-unit size, so
+        // below 16:9 (tablet / foldable / split
+        // screen) the printed words shrank with
+        // the picture while the hotspots did
+        // not -- at 4:3 HELP and SETTINGS
+        // overlapped by 43 units and the overlap
+        // band always hit SETTINGS (built
+        // later). Size hotspots as a fraction
+        // of the picture (1920x1080 design
+        // units) so they scale with it; at 16:9
+        // and wider the picture is full height
+        // and the size is value-identical.
+        static Vector2 MenuWordSpan(Vector2 size)
+        {
+            return new Vector2(size.x / 1920f,
+                size.y / 1080f);
+        }
+        // v0.6.91 audit: HELP body gained the
+        // flashlight and key-pickup lines (12
+        // lines, was 10); the repo-link hotspot
+        // centre follows the line count (top
+        // -16, 50-unit lines) instead of a
+        // hand-moved constant drifting from
+        // the text again.
+        static float HelpRepoCentreY(int lines)
+        {
+            return -16f - (lines - 0.5f) * 50f;
+        }
         // v0.6.85 audit: page-open reset put the
         // scroll position back at the top but
         // left ScrollRect.velocity alive; fling
@@ -542,7 +572,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.90";
+        const string AppVersionFallback = "0.6.91";
         static string AppVersion()
         {
             string v = Application.version;
@@ -8297,16 +8327,34 @@ namespace Elandrula
         Button MakeWordButton(Transform parent, string label,
             Vector2 anchor, Vector2 pos, Vector2 size,
             int fontSize, float tilt, Font font,
-            UnityEngine.Events.UnityAction onClick)
+            UnityEngine.Events.UnityAction onClick,
+            bool spanAnchors = false)
         {
             var go = new GameObject("WordButton",
                 typeof(RectTransform), typeof(Image),
                 typeof(Button));
             go.transform.SetParent(parent, false);
             var rt = go.GetComponent<RectTransform>();
-            rt.anchorMin = rt.anchorMax = anchor;
-            rt.anchoredPosition = pos;
-            rt.sizeDelta = size;
+            if (spanAnchors)
+            {
+                // v0.6.91: hotspot as a fraction
+                // of the menu picture (see
+                // MenuWordSpan), so it shrinks
+                // with the printed word below
+                // 16:9 instead of overlapping
+                // its neighbour
+                var span = MenuWordSpan(size);
+                rt.anchorMin = anchor - span * 0.5f;
+                rt.anchorMax = anchor + span * 0.5f;
+                rt.anchoredPosition = Vector2.zero;
+                rt.sizeDelta = Vector2.zero;
+            }
+            else
+            {
+                rt.anchorMin = rt.anchorMax = anchor;
+                rt.anchoredPosition = pos;
+                rt.sizeDelta = size;
+            }
             rt.rotation = Quaternion.Euler(0f, 0f, tilt);
             var img = go.GetComponent<Image>();
             img.color = new Color(0f, 0f, 0f, 0f);
@@ -8821,21 +8869,23 @@ namespace Elandrula
                      : new Vector2(0.22f, 0.50f),
                 Vector2.zero,
                 new Vector2(480f, 210f), 110, 16f, handFont,
-                StartGame);
+                StartGame, onBg); // v0.6.91 span
             MakeWordButton(menuBtnParent, "HELP",
                 onBg ? new Vector2(0.856f, 0.512f)
                      : new Vector2(0.78f, 0.50f),
                 Vector2.zero,
                 new Vector2(480f, 210f), 110, -16f, handFont,
                 () => { helpRoot.SetActive(true);
-                    ResetScroll(helpScrollRect); });
+                    ResetScroll(helpScrollRect); },
+                onBg); // v0.6.91 span
             MakeWordButton(menuBtnParent, "SETTINGS",
                 onBg ? new Vector2(0.869f, 0.330f)
                      : new Vector2(0.78f, 0.33f),
                 Vector2.zero,
                 new Vector2(620f, 170f), 84, -10f, handFont,
                 () => { settingsRoot.SetActive(true);
-                    ResetScroll(settingsScrollRect); });
+                    ResetScroll(settingsScrollRect); },
+                onBg); // v0.6.91 span
             MakeWordButton(menuBtnParent, "Quit",
                 onBg ? new Vector2(0.081f, 0.120f)
                      : new Vector2(0.165f, 0.075f),
@@ -8856,7 +8906,7 @@ namespace Elandrula
                         // just set in SETTINGS
                         FlushPrefsSave();
                         Application.Quit();
-                    } });
+                    } }, onBg); // v0.6.91 span
             var ver = MakeText(menuRoot.transform, AppVersion(), 30,
                 new Color(0.7f, 0.7f, 0.7f, 0.75f),
                 TextAnchor.MiddleRight);
@@ -8941,8 +8991,15 @@ namespace Elandrula
             var helpBody = MakeText(helpContent.transform,
                 "摇杆移动，推满疾跑\n" +
                 "滑动转视角\n" +
-                "靠近门，点按开关\n" +
+                // v0.6.91 audit: "点按开关" read
+                // as tapping the door itself;
+                // the flashlight button and
+                // walk-over key pickup were
+                // never mentioned at all
+                "靠近门，点按开关门\n" +
+                "手电点按开关\n" +
                 "找齐 8 本书，走近自动拿起\n" +
+                "钥匙走近自动拿起\n" +
                 "钥匙开锁着的门\n" +
                 "集齐后回出口逃出\n" +
                 "回头时，小心身后\n\n" +
@@ -8977,7 +9034,10 @@ namespace Elandrula
             var lrt2 = linkGo.GetComponent<RectTransform>();
             lrt2.anchorMin = lrt2.anchorMax =
                 new Vector2(0.5f, 1f);
-            lrt2.anchoredPosition = new Vector2(0f, -491f); // v0.6.50 repo line centre
+            // v0.6.91: 12-line body, repo line
+            // centre from HelpRepoCentreY
+            lrt2.anchoredPosition = new Vector2(0f,
+                HelpRepoCentreY(12));
             lrt2.sizeDelta = new Vector2(1000f, 70f);
             var linkImg = linkGo.GetComponent<Image>();
             linkImg.color = new Color(0f, 0f, 0f, 0f);

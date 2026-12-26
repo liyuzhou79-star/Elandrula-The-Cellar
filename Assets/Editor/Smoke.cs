@@ -895,6 +895,47 @@ namespace Elandrula.EditorTools
                     + "latchStepOk=" + latchStepOk);
             }
             catch { latchStepOk = false; }
+            // v0.6.91: menu hotspots scale with
+            // the picture (span fractions), so
+            // HELP/SETTINGS cannot overlap below
+            // 16:9; HELP repo-link centre follows
+            // the 12-line body
+            bool menuHelpOk = false;
+            try
+            {
+                var gtD = typeof(Elandrula.ElandrulaGame);
+                var rbfD = System.Reflection
+                    .BindingFlags.NonPublic
+                    | System.Reflection.BindingFlags
+                        .Static;
+                var mS = gtD.GetMethod(
+                    "MenuWordSpan", rbfD);
+                var mH = gtD.GetMethod(
+                    "HelpRepoCentreY", rbfD);
+                Vector2 S(float w, float h) =>
+                    (Vector2)mS.Invoke(null,
+                        new object[] {
+                            new Vector2(w, h) });
+                float H(int n) => (float)mH.Invoke(
+                    null, new object[] { n });
+                var helpSpan = S(480f, 210f);
+                var setSpan = S(620f, 170f);
+                menuHelpOk = mS != null && mH != null
+                    && Mathf.Abs(helpSpan.x
+                        - 0.25f) < 0.001f
+                    && Mathf.Abs(helpSpan.y
+                        - 210f / 1080f) < 0.001f
+                    // HELP bottom edge stays above
+                    // SETTINGS top edge in picture
+                    // fractions at any aspect
+                    && 0.512f - helpSpan.y * 0.5f
+                        > 0.330f + setSpan.y * 0.5f
+                    && H(12) == -591f
+                    && H(10) == -491f;
+                Debug.Log("[ElandrulaSmoke] "
+                    + "menuHelpOk=" + menuHelpOk);
+            }
+            catch { menuHelpOk = false; }
             bool player = GameObject.Find("Player") != null;
             bool ghost = GameObject.Find("Ghost") != null;
             bool canvas = GameObject.Find("Canvas") != null;
@@ -929,6 +970,7 @@ namespace Elandrula.EditorTools
                     && joyRestOk && guardedDragOk
                     && veinFadeOk && wordVisualOk
                     && adoptOk && latchStepOk
+                    && menuHelpOk
                     && shelfCount == 0
                     ? 0 : 2);
         }
