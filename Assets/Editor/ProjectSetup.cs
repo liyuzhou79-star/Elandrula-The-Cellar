@@ -33,7 +33,7 @@ namespace Elandrula.EditorTools
 
             PlayerSettings.companyName = "Tuxun";
             PlayerSettings.productName = "Elandrula: The Cellar";
-            PlayerSettings.bundleVersion = "0.6.48";
+            PlayerSettings.bundleVersion = "0.6.49";
             // v0.6.27 audit: offline single-player game, no
             // network code anywhere. submitAnalytics (HW
             // statistics) is set 0 in ProjectSettings.asset
@@ -46,7 +46,7 @@ namespace Elandrula.EditorTools
                 Color.black;
             PlayerSettings.SetApplicationIdentifier(
                 BuildTargetGroup.Android, "com.tuxun.elandrula.cellar");
-            PlayerSettings.Android.bundleVersionCode = 99;
+            PlayerSettings.Android.bundleVersionCode = 100;
             PlayerSettings.SetGraphicsAPIs(BuildTarget.Android,
                 new[] { GraphicsDeviceType.OpenGLES3 });
             PlayerSettings.SetMobileMTRendering(

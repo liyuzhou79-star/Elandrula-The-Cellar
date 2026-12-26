@@ -179,7 +179,7 @@ namespace Elandrula
         // pause / settings was hardcoded in three
         // places and could drift from the package;
         // read the package version, const fallback
-        const string AppVersionFallback = "0.6.48";
+        const string AppVersionFallback = "0.6.49";
         static string AppVersion()
         {
             string v = Application.version;
@@ -448,6 +448,7 @@ namespace Elandrula
         Material breathMistMat;
         float breathMistTimer = 2.2f;
         float breathMistAlphaCur = -1f; // v0.6.0
+        float heldLensKCur = -1f; // v0.6.49
         // v0.1.7 frame-rate guard: atmosphere renderers
         // culled beyond flashlight range + fog
         readonly List<Renderer> atmoRends =
@@ -6162,8 +6163,11 @@ namespace Elandrula
                 && clip != flashClip && clip != creakClip
                 && clip != bookClip && clip != keyClip
                 && clip != unlockClip && clip != lockedClip
-                && clip != exitClip)
-                return; // v0.6.44 only approved sfx
+                && clip != exitClip && clip != thudClip)
+                return; // v0.6.44 only approved sfx;
+            // v0.6.49 audit: thudClip (the once-only
+            // low sting on seeing her) was missing
+            // from the allowlist, so it never sounded
             if (clip != null && sfxSrc != null)
             {
                 sfxSrc.pitch = pitch;
@@ -8985,12 +8989,24 @@ namespace Elandrula
                         Quaternion.Euler(
                             4f + flashSway.y * 0.6f,
                             -6f + flashSway.x * 0.6f, 0f);
-                    if (heldLensMat != null)
+                    // v0.6.49 audit: unconditional
+                    // material write every frame
+                    // (144/s at full refresh) even
+                    // standing still with the lamp
+                    // steady; threshold like the
+                    // breath-mist alpha write
+                    float lensK = 2.2f * flashEff
+                        * sputterK;
+                    if (heldLensMat != null
+                        && Mathf.Abs(lensK
+                            - heldLensKCur) > 0.01f)
+                    {
+                        heldLensKCur = lensK;
                         heldLensMat.SetColor(
                             "_EmissionColor",
                             new Color(1f, 0.88f, 0.68f)
-                            * (2.2f * flashEff
-                                * sputterK));
+                            * lensK);
+                    }
                 }
             }
             // v0.6.3 strong edge vignette in menu
@@ -9028,8 +9044,15 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                     cam.fieldOfView, fovT, dt * 14f);
             }
             // v0.6.38 escape: blood withdraws in 0.3s
+            // v0.6.49 audit: winning while seen set
+            // veinFadeK=1 but this fade only ran in
+            // Playing, so the blood sat at full
+            // strength on the white win fade and
+            // popped off at the end screen. Dead
+            // keeps its veins (no fade) as before.
             if (veinRoot != null && veinRoot.activeSelf
-                && !lbActive && state == State.Playing)
+                && !lbActive && (state == State.Playing
+                    || state == State.Won))
             {
                 veinFadeK -= dt / 0.3f;
                 foreach (var img in veinImgs)
@@ -10335,6 +10358,11 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             veinFadeK = 0f;
             flashSputterUntil = 0f;
             musicDuckUntil = 0f;
+            // v0.6.49 audit: the post-escape music
+            // gap was not cleared here, so pause ->
+            // menu after an escape kept the menu bed
+            // near-silent for up to ~2.6s
+            musicGapUntil = 0f;
             if (cam != null) cam.fieldOfView = 72f;
             if (veinRoot != null) veinRoot.SetActive(false);
             if (screamSrc != null) screamSrc.Stop();
