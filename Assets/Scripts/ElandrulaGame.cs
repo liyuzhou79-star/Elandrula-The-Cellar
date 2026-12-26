@@ -351,6 +351,9 @@ namespace Elandrula
         string bootStage = "";
 
         Transform playerT, camT, ghostT, ghostModel;
+        // v0.6.92 audit: frame-start player position,
+        // so pickup can sweep the movement segment
+        Vector3 prevPlayerPos;
         CharacterController cc;
         Camera cam;
         Light flash;
@@ -572,7 +575,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.91";
+        const string AppVersionFallback = "0.6.92";
         static string AppVersion()
         {
             string v = Application.version;
@@ -7900,11 +7903,23 @@ namespace Elandrula
         int OcclusionCount(Vector3 src,
             Door exclude = null)
         {
-            if (state != State.Playing || playerT == null)
+            if (playerT == null) return 0;
+            return OcclusionCountFrom(src,
+                playerT.position, exclude);
+        }
+
+        // v0.6.92 audit: same wall count measured
+        // from an arbitrary point (the closest point
+        // of this frame's movement segment), so a
+        // swept pickup judges the wall from where
+        // the player actually passed the item
+        int OcclusionCountFrom(Vector3 src,
+            Vector3 from, Door exclude = null)
+        {
+            if (state != State.Playing)
                 return 0;
             Vector2 a = new Vector2(src.x, src.z);
-            Vector2 b = new Vector2(playerT.position.x,
-                playerT.position.z);
+            Vector2 b = new Vector2(from.x, from.z);
             Vector2 d = b - a;
             if (d.sqrMagnitude < 0.04f) return 0;
             int count = 0;
@@ -10123,6 +10138,34 @@ namespace Elandrula
         GameObject nearKey;
         bool nearExit;
 
+        // v0.6.92 audit: door prompt score, lower
+        // wins. Facing term 0.012/deg: an edge door
+        // at 54deg carries +0.65m, so the door
+        // straight ahead wins unless it is much
+        // farther; the hold door keeps a small
+        // bonus so the prompt does not flicker
+        // between two similar doors.
+        static float DoorPickScore(float dist,
+            float ang, bool hold)
+        {
+            return dist + ang * 0.012f
+                - (hold ? 0.15f : 0f);
+        }
+
+        // v0.6.92 audit: closest point on the XZ
+        // segment a->b to point q (pickup sweep)
+        static Vector3 SegmentClosestXZ(Vector3 a,
+            Vector3 b, Vector3 q)
+        {
+            float abx = b.x - a.x, abz = b.z - a.z;
+            float lenSq = abx * abx + abz * abz;
+            float t = lenSq < 0.000001f ? 0f
+                : Mathf.Clamp01(((q.x - a.x) * abx
+                    + (q.z - a.z) * abz) / lenSq);
+            return new Vector3(a.x + abx * t, q.y,
+                a.z + abz * t);
+        }
+
         void RefreshInteract()
         {
             nearDoor = null; nearBook = null; nearKey = null;
@@ -10134,7 +10177,7 @@ namespace Elandrula
             }
             Vector3 p = playerT.position;
             Vector3 fwd = camT.forward; fwd.y = 0f; fwd.Normalize();
-            float best = 2.3f;
+            float bestScore = float.MaxValue;
             foreach (var d in doors)
             {
                 float dist = Vector3.Distance(p, d.pos);
@@ -10154,18 +10197,27 @@ namespace Elandrula
                 // picks the nearest admitted door.
                 if (dist > (hold ? 2.65f : 2.3f)) continue;
                 Vector3 to = d.pos - p; to.y = 0f;
+                float ang = Vector3.Angle(fwd, to);
                 if (dist > 1.1f
-                    && Vector3.Angle(fwd, to)
-                        > (hold ? 68f : 55f)) continue;
+                    && ang > (hold ? 68f : 55f)) continue;
                 // v0.2.6 never prompt through a wall or
                 // another closed door (geometry check
                 // shared with sound occlusion)
                 if (OcclusionCount(d.pos) > 0) continue;
-                // v0.6.8 hold door must not override
-                // an already-picked nearer door
-                if (dist > best && nearDoor != null)
-                    continue;
-                best = dist;
+                // v0.6.92 audit: picking purely by
+                // centre distance let a door at the
+                // edge of view (2.1m / 54deg) steal
+                // the prompt from the door straight
+                // ahead (2.2m / 0deg) at a junction,
+                // so the tap opened the edge door --
+                // and spent a key on it if locked.
+                // Score distance plus a facing term;
+                // admission limits above are unchanged
+                // and a lone door is picked as before.
+                float score = DoorPickScore(dist, ang,
+                    hold);
+                if (score >= bestScore) continue;
+                bestScore = score;
                 nearDoor = d;
                 nearExit = d.exit;
             }
@@ -10298,7 +10350,15 @@ namespace Elandrula
             {
                 if (b == null || !b.activeSelf) continue;
                 Vector3 bp = b.transform.position;
-                float dx = bp.x - p.x, dz = bp.z - p.z;
+                // v0.6.92 audit: sweep this frame's
+                // movement segment instead of the
+                // end point only -- a hitch frame
+                // (dt up to ~0.333s) steps ~1.17m at
+                // sprint and could jump clean over
+                // the edge of the 1.1m pickup radius
+                Vector3 bc = SegmentClosestXZ(
+                    prevPlayerPos, p, bp);
+                float dx = bp.x - bc.x, dz = bp.z - bc.z;
                 if (dx * dx + dz * dz > 1.21f) continue;
                 // v0.6.63 audit: corner books sit
                 // 0.55 from the wall, player centre
@@ -10309,7 +10369,8 @@ namespace Elandrula
                 // from the corridor without a key.
                 // Block pickup across a wall; an
                 // open door still allows it.
-                if (OcclusionCount(bp) > 0) continue;
+                if (OcclusionCountFrom(bp, bc) > 0)
+                    continue;
                 b.SetActive(false);
                 deposited++;
                 PlaySfx(bookClip, 0.75f);
@@ -10345,12 +10406,17 @@ namespace Elandrula
             {
                 if (k == null || !k.activeSelf) continue;
                 Vector3 kp = k.transform.position;
-                float dx = kp.x - p.x, dz = kp.z - p.z;
+                // v0.6.92 audit: same segment sweep
+                // as books above
+                Vector3 kc = SegmentClosestXZ(
+                    prevPlayerPos, p, kp);
+                float dx = kp.x - kc.x, dz = kp.z - kc.z;
                 if (dx * dx + dz * dz > 1.21f) continue;
                 // v0.6.63 audit: wall-hung keys were
                 // likewise pickable from the far
                 // side of the wall (~0.6 away)
-                if (OcclusionCount(kp) > 0) continue;
+                if (OcclusionCountFrom(kp, kc) > 0)
+                    continue;
                 k.SetActive(false);
                 keysHeld++;
                 PlaySfx(keyClip, 0.8f);
@@ -12098,6 +12164,7 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             if (state != State.Playing || paused) return;
 
             HandleInput(dt);
+            prevPlayerPos = playerT.position;
             MovePlayer(dt);
             camT.localRotation = Quaternion.Euler(pitch, 0f, 0f);
             playerT.rotation = Quaternion.Euler(0f, yaw, 0f);

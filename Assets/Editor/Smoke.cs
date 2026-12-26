@@ -936,6 +936,64 @@ namespace Elandrula.EditorTools
                     + "menuHelpOk=" + menuHelpOk);
             }
             catch { menuHelpOk = false; }
+            // v0.6.92: door prompt scoring (facing
+            // beats edge-of-view nearer door, hold
+            // bonus, much nearer edge door still
+            // wins) and pickup segment sweep
+            // (hitch step over the radius edge)
+            bool interactPickOk = false;
+            bool pickupSweepOk = false;
+            try
+            {
+                var gtE = typeof(Elandrula.ElandrulaGame);
+                var rbfE = System.Reflection
+                    .BindingFlags.NonPublic
+                    | System.Reflection.BindingFlags
+                        .Static;
+                var mP = gtE.GetMethod(
+                    "DoorPickScore", rbfE);
+                var mC = gtE.GetMethod(
+                    "SegmentClosestXZ", rbfE);
+                float P(float d, float a, bool h) =>
+                    (float)mP.Invoke(null,
+                        new object[] { d, a, h });
+                Vector3 C(Vector3 a, Vector3 b,
+                    Vector3 q) => (Vector3)mC.Invoke(
+                        null, new object[] { a, b, q });
+                interactPickOk = mP != null
+                    && P(2.2f, 0f, false)
+                        < P(2.1f, 54f, false)
+                    && P(2.3f, 0f, false)
+                        < P(1.0f, 180f, false)
+                    && P(1.5f, 55f, false)
+                        < P(2.3f, 0f, false)
+                    && P(2.0f, 10f, true)
+                        < P(2.0f, 10f, false)
+                    && P(2.0f, 30f, false)
+                        > P(2.0f, 10f, false);
+                var mid = C(new Vector3(0f, 0f, 0f),
+                    new Vector3(1.17f, 0f, 0f),
+                    new Vector3(0.585f, 0f, 1.05f));
+                var still = C(new Vector3(0f, 0f, 0f),
+                    new Vector3(0f, 0f, 0f),
+                    new Vector3(0.5f, 0f, 0.5f));
+                var past = C(new Vector3(0f, 0f, 0f),
+                    new Vector3(1f, 0f, 0f),
+                    new Vector3(2f, 0f, 0.3f));
+                pickupSweepOk = mC != null
+                    && Mathf.Abs(mid.x - 0.585f) < 0.001f
+                    && Mathf.Abs(mid.z) < 0.001f
+                    && still == Vector3.zero
+                    && past == new Vector3(1f, 0f, 0f);
+                Debug.Log("[ElandrulaSmoke] "
+                    + "interactPickOk=" + interactPickOk
+                    + " pickupSweepOk=" + pickupSweepOk);
+            }
+            catch
+            {
+                interactPickOk = false;
+                pickupSweepOk = false;
+            }
             bool player = GameObject.Find("Player") != null;
             bool ghost = GameObject.Find("Ghost") != null;
             bool canvas = GameObject.Find("Canvas") != null;
@@ -970,7 +1028,8 @@ namespace Elandrula.EditorTools
                     && joyRestOk && guardedDragOk
                     && veinFadeOk && wordVisualOk
                     && adoptOk && latchStepOk
-                    && menuHelpOk
+                    && menuHelpOk && interactPickOk
+                    && pickupSweepOk
                     && shelfCount == 0
                     ? 0 : 2);
         }
