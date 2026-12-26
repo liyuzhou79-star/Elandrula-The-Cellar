@@ -31,13 +31,42 @@ namespace Elandrula
         // suppressed. Only the first pointer owns
         // the button until it lifts.
         int activePointer = int.MinValue;
+        // v0.6.79 audit: the far-release suppression
+        // toggled interactable inside OnPointerUp,
+        // but Button fires from OnPointerClick,
+        // which the EventSystem sends AFTER
+        // OnPointerUp -- interactable was already
+        // restored, so the click always went
+        // through (scroll drags were only saved by
+        // the EventSystem cancelling click
+        // eligibility itself). A second finger was
+        // the same hole: its Down/Up were ignored
+        // since v0.6.53, its OnPointerClick was
+        // not, so two fingers on the gear toggled
+        // pause twice, on the flash/her toggles
+        // netted zero, on interact opened and
+        // shut the door. Remember suppressed
+        // pointer ids and swallow their click.
+        readonly System.Collections.Generic.HashSet<int>
+            suppressedClicks =
+                new System.Collections.Generic
+                    .HashSet<int>();
         protected override void OnDisable()
         {
             // a missed pointer-up (backgrounding,
             // panel hidden mid-press) must not
             // leave the button owned forever
             activePointer = int.MinValue;
+            suppressedClicks.Clear();
             base.OnDisable();
+        }
+        public override void OnPointerClick(
+            PointerEventData eventData)
+        {
+            if (suppressedClicks.Remove(
+                    eventData.pointerId))
+                return;
+            base.OnPointerClick(eventData);
         }
         public override void OnPointerEnter(
             PointerEventData eventData)
@@ -60,8 +89,20 @@ namespace Elandrula
         {
             if (activePointer != int.MinValue
                 && eventData.pointerId != activePointer)
+            {
+                // v0.6.79: not the owner -- its
+                // click must not fire either
+                suppressedClicks.Add(
+                    eventData.pointerId);
                 return;
+            }
             activePointer = eventData.pointerId;
+            // v0.6.79: pointer ids are reused; a
+            // stale suppression from an earlier
+            // press that never clicked (released
+            // off-button) must not eat this one
+            suppressedClicks.Remove(
+                eventData.pointerId);
             pressPos = eventData.position;
             base.OnPointerDown(eventData);
         }
@@ -73,12 +114,12 @@ namespace Elandrula
             activePointer = int.MinValue;
             if (Vector2.Distance(pressPos,
                     eventData.position) > 50f)
-            {
-                interactable = false;
-                base.OnPointerUp(eventData);
-                interactable = true;
-                return;
-            }
+                // v0.6.79: suppress the click that
+                // follows this pointer-up (see
+                // suppressedClicks above); toggling
+                // interactable here never could
+                suppressedClicks.Add(
+                    eventData.pointerId);
             base.OnPointerUp(eventData);
         }
     }
@@ -277,7 +318,7 @@ namespace Elandrula
         // pause / settings was hardcoded in three
         // places and could drift from the package;
         // read the package version, const fallback
-        const string AppVersionFallback = "0.6.78";
+        const string AppVersionFallback = "0.6.79";
         static string AppVersion()
         {
             string v = Application.version;

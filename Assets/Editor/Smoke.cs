@@ -415,6 +415,36 @@ namespace Elandrula.EditorTools
                 Debug.Log("[ElandrulaSmoke] "
                     + "knobLatchOk=" + knobLatchOk);
             }
+            // v0.6.79: GuardedButton must override
+            // OnPointerClick (the far-release /
+            // second-finger suppression used to sit
+            // in OnPointerUp, which runs before the
+            // click and could never stop it) and
+            // carry the suppressed-pointer set.
+            bool guardedClickOk = false;
+            foreach (var btn in Object
+                .FindObjectsByType<UnityEngine.UI.Button>(
+                    FindObjectsInactive.Include,
+                    FindObjectsSortMode.None))
+            {
+                var bt = btn.GetType();
+                if (bt.Name != "GuardedButton") continue;
+                var clickM = bt.GetMethod(
+                    "OnPointerClick");
+                var supF = bt.GetField(
+                    "suppressedClicks",
+                    System.Reflection.BindingFlags
+                        .NonPublic
+                    | System.Reflection.BindingFlags
+                        .Instance);
+                guardedClickOk = clickM != null
+                    && clickM.DeclaringType == bt
+                    && supF != null
+                    && supF.GetValue(btn) != null;
+                break;
+            }
+            Debug.Log("[ElandrulaSmoke] "
+                + "guardedClickOk=" + guardedClickOk);
             bool player = GameObject.Find("Player") != null;
             bool ghost = GameObject.Find("Ghost") != null;
             bool canvas = GameObject.Find("Canvas") != null;
@@ -442,6 +472,7 @@ namespace Elandrula.EditorTools
                     && spawnSpheresOk && west1RoomOk
                     && wallsMergedOk && exitLockOk
                     && cullRadOk && knobLatchOk
+                    && guardedClickOk
                     && shelfCount == 0
                     ? 0 : 2);
         }
