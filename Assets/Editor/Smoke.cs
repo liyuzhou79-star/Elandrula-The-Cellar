@@ -565,6 +565,27 @@ namespace Elandrula.EditorTools
                     + "modelPlaceOk=" + modelPlaceOk);
             }
             catch { modelPlaceOk = false; }
+            // v0.6.84: long-tail sigh / door-air
+            // audio stops at Die/Win instead of
+            // sounding over the settlement.
+            bool endAudioOk = false;
+            try
+            {
+                var gt6 = typeof(Elandrula.ElandrulaGame);
+                var rbf6 = System.Reflection
+                    .BindingFlags.NonPublic
+                    | System.Reflection.BindingFlags
+                        .Instance;
+                endAudioOk = gt6.GetMethod(
+                        "StopEndAudio", rbf6) != null
+                    && gt6.GetMethod("Die", rbf6)
+                        != null
+                    && gt6.GetMethod("Win", rbf6)
+                        != null;
+                Debug.Log("[ElandrulaSmoke] "
+                    + "endAudioOk=" + endAudioOk);
+            }
+            catch { endAudioOk = false; }
             bool player = GameObject.Find("Player") != null;
             bool ghost = GameObject.Find("Ghost") != null;
             bool canvas = GameObject.Find("Canvas") != null;
@@ -594,6 +615,7 @@ namespace Elandrula.EditorTools
                     && cullRadOk && knobLatchOk
                     && guardedClickOk && losRayOk && tileUvOk
                     && twitchRampOk && modelPlaceOk
+                    && endAudioOk
                     && shelfCount == 0
                     ? 0 : 2);
         }

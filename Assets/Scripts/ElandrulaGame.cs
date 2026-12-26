@@ -318,7 +318,7 @@ namespace Elandrula
         // pause / settings was hardcoded in three
         // places and could drift from the package;
         // read the package version, const fallback
-        const string AppVersionFallback = "0.6.83";
+        const string AppVersionFallback = "0.6.84";
         static string AppVersion()
         {
             string v = Application.version;
@@ -12703,13 +12703,23 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 }
                 flashSputterUntil = Time.time + 2.6f; // v0.6.38 whole seen encounter, 85% bright
                 musicDuckUntil = Time.time + 2.2f;
-                screamSrc.transform.position = face;
-                // v0.6.34 Breviceps scream, three
-                // start segments rotated within the
-                // run so repeats never sound identical
-                screamSrc.pitch = 1f;
+                // v0.6.84 audit: this was the one
+                // screamSrc dereference without a
+                // null guard (Die/Win/PlayNextScream
+                // all guard, v0.6.56); a failed
+                // BuildAudio stage threw here and
+                // lbScreamAt below never got set
+                if (screamSrc != null)
+                {
+                    screamSrc.transform.position = face;
+                    // v0.6.34 Breviceps scream, three
+                    // start segments rotated within
+                    // the run so repeats never sound
+                    // identical
+                    screamSrc.pitch = 1f;
+                    screamSrc.volume = sfxVol;
+                }
                 screamGainK = 1f; // v0.6.57
-                screamSrc.volume = sfxVol;
                 lbFade = -1f;
                 // v0.6.60 scream after the lock whip
                 // (stinger covers the lock itself;
@@ -13254,6 +13264,32 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 + clip.length.ToString("0.00"));
         }
 
+        // v0.6.84 audit: long-tail gameplay
+        // audio outlived the run. The child
+        // sigh (4.29s, 0.35, non-spatial) and
+        // the door-air whoosh (10s intro clip
+        // at 0.55 pitch, ~18s tail) were only
+        // stopped on the way back to the menu
+        // (StopRetainedAudio), so both kept
+        // sounding over the death/win screen
+        // for seconds -- same family as the
+        // v0.6.56 due-sigh and v0.6.68 scream
+        // settlement fixes. Winning also cuts
+        // the stinger hit; dying keeps it
+        // (overlap with the scream is the
+        // v0.6.61 design). Scream, music,
+        // breath/heart decay, creak decay and
+        // the short door/book/key tails are
+        // untouched.
+        void StopEndAudio(bool won)
+        {
+            if (sighSrc != null) sighSrc.Stop();
+            foreach (var da6 in doorAirPool)
+                if (da6 != null) da6.Stop();
+            if (won && stingerSrc != null)
+                stingerSrc.Stop();
+        }
+
         void Die()
         {
             if (state != State.Playing) return;
@@ -13284,6 +13320,7 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 screamSrc.pitch = 1f;
                 screamSrc.volume = sfxVol;
             }
+            StopEndAudio(false); // v0.6.84
             hudRoot.SetActive(false);
             StartCoroutine(EndRoutine(false));
         }
@@ -13312,6 +13349,7 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             if (lbFade < 0f && screamSrc != null
                 && screamSrc.isPlaying)
                 lbFade = 0f;
+            StopEndAudio(true); // v0.6.84
             hudRoot.SetActive(false);
             StartCoroutine(EndRoutine(true));
         }
