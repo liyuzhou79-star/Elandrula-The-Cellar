@@ -11,6 +11,39 @@ using UnityEngine.UI;
 
 namespace Elandrula
 {
+    // v0.6.50 audit: buttons inside a ScrollRect
+    // (her toggle, HELP repo link) fired on drag
+    // release -- the content follows the finger, so
+    // the button stays under it and Unity never
+    // cancels the click; scrolling the page toggled
+    // her / opened the browser. Suppress the click
+    // when the release lands far from the press.
+    // No drag handler here, so the ScrollRect still
+    // owns the drag itself.
+    class GuardedButton : Button
+    {
+        Vector2 pressPos;
+        public override void OnPointerDown(
+            PointerEventData eventData)
+        {
+            pressPos = eventData.position;
+            base.OnPointerDown(eventData);
+        }
+        public override void OnPointerUp(
+            PointerEventData eventData)
+        {
+            if (Vector2.Distance(pressPos,
+                    eventData.position) > 50f)
+            {
+                interactable = false;
+                base.OnPointerUp(eventData);
+                interactable = true;
+                return;
+            }
+            base.OnPointerUp(eventData);
+        }
+    }
+
     // v0.6.31 audit: pause/settings sliders live inside a
     // ScrollRect, but Slider is the drag handler, so a
     // vertical swipe starting on a slider never scrolled
@@ -179,7 +212,7 @@ namespace Elandrula
         // pause / settings was hardcoded in three
         // places and could drift from the package;
         // read the package version, const fallback
-        const string AppVersionFallback = "0.6.49";
+        const string AppVersionFallback = "0.6.50";
         static string AppVersion()
         {
             string v = Application.version;
@@ -6454,7 +6487,7 @@ namespace Elandrula
             UnityEngine.Events.UnityAction onClick)
         {
             var go = new GameObject("Button", typeof(RectTransform),
-                typeof(Image), typeof(Button));
+                typeof(Image), typeof(GuardedButton));
             go.transform.SetParent(parent, false);
             var rt = go.GetComponent<RectTransform>();
             rt.anchorMin = rt.anchorMax = anchor;
@@ -6824,7 +6857,7 @@ namespace Elandrula
             grt.anchorMin = grt.anchorMax = new Vector2(0f, 1f);
             grt.anchoredPosition = new Vector2(104f, -104f);
             grt.sizeDelta = new Vector2(118f, 118f);
-            var gearBtn = gear.gameObject.AddComponent<Button>();
+            var gearBtn = gear.gameObject.AddComponent<GuardedButton>();
             // v0.6.30 audit: targetGraphic was never
             // set, so the press tint had no target and
             // the gear gave zero press feedback unlike
@@ -7132,13 +7165,13 @@ namespace Elandrula
             // still scrolls instead of opening the link.
             var linkGo = new GameObject("HelpLink",
                 typeof(RectTransform), typeof(Image),
-                typeof(Button));
+                typeof(GuardedButton));
             linkGo.transform.SetParent(
                 helpContent.transform, false);
             var lrt2 = linkGo.GetComponent<RectTransform>();
             lrt2.anchorMin = lrt2.anchorMax =
                 new Vector2(0.5f, 1f);
-            lrt2.anchoredPosition = new Vector2(0f, -552f); // v0.6.42 +3 help lines
+            lrt2.anchoredPosition = new Vector2(0f, -491f); // v0.6.50 repo line centre
             lrt2.sizeDelta = new Vector2(1000f, 70f);
             var linkImg = linkGo.GetComponent<Image>();
             linkImg.color = new Color(0f, 0f, 0f, 0f);
@@ -7278,7 +7311,7 @@ namespace Elandrula
                     musicVol * 100f) + "%",
                 50, -224f,
                 new Color(0.94f, 0.92f, 0.88f), handFont,
-                -590f, 420f));
+                -545f, 350f));
             musicSliders.Add(MakeSettingSlider(pc, -224f,
                 musicVol, SetMusicVolume, 210f, 980f));
             sfxVolLabels.Add(MakePauseText(pc,
@@ -7286,7 +7319,7 @@ namespace Elandrula
                     sfxVol * 100f) + "%",
                 50, -364f,
                 new Color(0.94f, 0.92f, 0.88f), handFont,
-                -590f, 420f));
+                -545f, 350f));
             sfxSliders.Add(MakeSettingSlider(pc, -364f,
                 sfxVol, SetSfxVolume, 210f, 980f));
             MakePauseButton(pc, "继 续", -514f,
@@ -10818,6 +10851,13 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             float t = 0f;
             while (t < 1.4f)
             {
+                // v0.6.50 audit: back key during the
+                // end fade returns to the menu; this
+                // routine must not then open the end
+                // layer over the menu
+                if (state != State.Dead
+                    && state != State.Won)
+                    yield break;
                 t += Time.deltaTime;
                 float k = Mathf.Clamp01(t / 1.4f);
                 if (won)
