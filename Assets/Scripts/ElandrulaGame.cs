@@ -472,6 +472,44 @@ namespace Elandrula
         {
             return Mathf.Clamp01(alpha / 0.92f);
         }
+        // v0.6.93 audit: spawn clearance checks
+        // waist / skirt / head spheres (skirt
+        // added v0.6.71), but the seen glide
+        // candidate only rechecked waist + head,
+        // so her skirt could glide into a wall
+        // corner the spawn check would have
+        // rejected. One shared table + check for
+        // both paths; heights/radii unchanged.
+        static readonly float[][] GhostClearSpheres =
+        {
+            new float[] { 1.1f, 0.45f },
+            new float[] { 0.46f, 0.42f },
+            new float[] { 1.75f, 0.38f },
+        };
+        static bool GhostPosClear(Vector3 pos)
+        {
+            foreach (var s in GhostClearSpheres)
+                if (Physics.CheckSphere(
+                        pos + Vector3.up * s[0], s[1],
+                        ~0, QueryTriggerInteraction.Ignore))
+                    return false;
+            return true;
+        }
+        // v0.6.93 audit: knob turn was hard-coded
+        // Euler(0,0,turn), which is the panel
+        // normal only for horizontal doors. A
+        // vertical door's panel runs along Z and
+        // its normal is X, so the knob texture
+        // tumbled around Z instead of turning on
+        // its stem. Pick the axis by orientation;
+        // angle and mirror sign unchanged.
+        static Vector3 KnobTurnEuler(bool horiz,
+            float turn)
+        {
+            return horiz
+                ? new Vector3(0f, 0f, turn)
+                : new Vector3(turn, 0f, 0f);
+        }
         // v0.6.86 audit: v0.6.58 stopped the
         // camera rendering behind the opaque
         // menu picture / intro / boot cover,
@@ -575,7 +613,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.92";
+        const string AppVersionFallback = "0.6.93";
         static string AppVersion()
         {
             string v = Application.version;
@@ -10949,12 +10987,19 @@ namespace Elandrula
                     if (turn != d.lastKnobDeg)
                     {
                         d.lastKnobDeg = turn;
+                        // v0.6.93: turn around the
+                        // panel normal (Z horiz, X
+                        // vertical), not always Z
                         d.knob.localRotation =
-                            Quaternion.Euler(0f, 0f, turn);
+                            Quaternion.Euler(
+                                KnobTurnEuler(
+                                    d.horiz, turn));
                         if (d.knob2 != null)
                             d.knob2.localRotation =
-                                Quaternion.Euler(0f, 0f,
-                                    -turn);
+                                Quaternion.Euler(
+                                    KnobTurnEuler(
+                                        d.horiz,
+                                        -turn));
                     }
                 }
             }
@@ -13139,15 +13184,11 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 {
                     Vector3 cand = lbSpawnPos
                         + lbGlideDir * adv;
-                    if (!Physics.CheckSphere(
-                            cand + Vector3.up * 1.1f,
-                            0.45f, ~0,
-                            QueryTriggerInteraction.Ignore)
-                        // v0.6.71 effects: head too
-                        && !Physics.CheckSphere(
-                            cand + Vector3.up * 1.75f,
-                            0.38f, ~0,
-                            QueryTriggerInteraction.Ignore))
+                    // v0.6.93: all three clearance
+                    // spheres, skirt included (was
+                    // waist + head only, skirt could
+                    // glide through a wall corner)
+                    if (GhostPosClear(cand))
                     {
                         ghostT.position = cand;
                         lbGlideAdv = adv;
@@ -13503,9 +13544,6 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             // 0.42m, so tight spawns clipped the
             // wall. 0.45 still fits a doorway
             // centre (0.575m clearance).
-            if (Physics.CheckSphere(pos + Vector3.up * 1.1f,
-                    0.45f, ~0, QueryTriggerInteraction.Ignore))
-                return false;
             // v0.6.71 effects: skirt and tilted
             // head (y=1.75) checked too; one
             // waist sphere let both clip wall
@@ -13522,12 +13560,10 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             // horizontal clearance against walls
             // and shelves, bottom 0.04 above
             // the floor.
-            if (Physics.CheckSphere(pos + Vector3.up * 0.46f,
-                    0.42f, ~0, QueryTriggerInteraction.Ignore))
-                return false;
-            if (Physics.CheckSphere(pos + Vector3.up * 1.75f,
-                    0.38f, ~0, QueryTriggerInteraction.Ignore))
-                return false;
+            // v0.6.93: shared GhostPosClear table
+            // (waist/skirt/head), same values;
+            // the glide path now checks all three
+            if (!GhostPosClear(pos)) return false;
             Vector3 eye = camT.position;
             Vector3 target = pos + Vector3.up * 1.6f;
             // v0.6.80 audit: same short-ray hole

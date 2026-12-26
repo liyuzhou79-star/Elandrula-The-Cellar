@@ -994,6 +994,54 @@ namespace Elandrula.EditorTools
                 interactPickOk = false;
                 pickupSweepOk = false;
             }
+            // v0.6.93: ghost clearance table holds
+            // waist/skirt/head (glide shares it)
+            // and knob turn axis follows door
+            // orientation (Z horiz, X vertical)
+            bool ghostClearOk = false;
+            bool knobAxisOk = false;
+            try
+            {
+                var gtF = typeof(Elandrula.ElandrulaGame);
+                var rbfF = System.Reflection
+                    .BindingFlags.NonPublic
+                    | System.Reflection.BindingFlags
+                        .Static;
+                var fS = gtF.GetField(
+                    "GhostClearSpheres", rbfF);
+                var spheres = fS != null
+                    ? (float[][])fS.GetValue(null)
+                    : null;
+                ghostClearOk = spheres != null
+                    && spheres.Length == 3
+                    && spheres[0][0] == 1.1f
+                    && spheres[0][1] == 0.45f
+                    && spheres[1][0] == 0.46f
+                    && spheres[1][1] == 0.42f
+                    && spheres[2][0] == 1.75f
+                    && spheres[2][1] == 0.38f;
+                var mK = gtF.GetMethod(
+                    "KnobTurnEuler", rbfF);
+                Vector3 K(bool h, float t) =>
+                    (Vector3)mK.Invoke(null,
+                        new object[] { h, t });
+                knobAxisOk = mK != null
+                    && K(true, 30f)
+                        == new Vector3(0f, 0f, 30f)
+                    && K(false, 30f)
+                        == new Vector3(30f, 0f, 0f)
+                    && K(false, -30f)
+                        == new Vector3(-30f, 0f, 0f)
+                    && K(true, 0f) == Vector3.zero;
+                Debug.Log("[ElandrulaSmoke] "
+                    + "ghostClearOk=" + ghostClearOk
+                    + " knobAxisOk=" + knobAxisOk);
+            }
+            catch
+            {
+                ghostClearOk = false;
+                knobAxisOk = false;
+            }
             bool player = GameObject.Find("Player") != null;
             bool ghost = GameObject.Find("Ghost") != null;
             bool canvas = GameObject.Find("Canvas") != null;
