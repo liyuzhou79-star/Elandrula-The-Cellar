@@ -277,7 +277,7 @@ namespace Elandrula
         // pause / settings was hardcoded in three
         // places and could drift from the package;
         // read the package version, const fallback
-        const string AppVersionFallback = "0.6.55";
+        const string AppVersionFallback = "0.6.56";
         static string AppVersion()
         {
             string v = Application.version;
@@ -7338,7 +7338,15 @@ namespace Elandrula
                      : new Vector2(0.165f, 0.075f),
                 Vector2.zero,
                 new Vector2(340f, 170f), 78, 5f, handFont,
-                () => Application.Quit());
+                // v0.6.56 audit: menu layer stays up
+                // through the PLAY fade-out; Quit
+                // tapped in that window (or during
+                // the back-to-menu fade-in) quit the
+                // app mid-transition. Same guard as
+                // back key / PLAY.
+                () => { if (!startingGame
+                        && !restartTransition)
+                    Application.Quit(); });
             var ver = MakeText(menuRoot.transform, AppVersion(), 30,
                 new Color(0.7f, 0.7f, 0.7f, 0.75f),
                 TextAnchor.MiddleRight);
@@ -7697,6 +7705,23 @@ namespace Elandrula
                 () => settingsRoot.SetActive(false));
             settingsRoot.SetActive(false);
 
+            // v0.6.56 audit: white/black fade were
+            // built first, under hud/menu/help/
+            // pause/settings; the opaque menu image
+            // and pause panel covered them, so the
+            // PLAY fade-out and the back-to-menu
+            // fade never showed (menu just popped).
+            // Lift both above those layers; end and
+            // the boot loading line are built after
+            // this and stay above the fades, so the
+            // settlement buttons remain visible on
+            // the black/white sheet. raycastTarget
+            // is already false: no touch blocking.
+            if (whiteFade != null)
+                whiteFade.transform.SetAsLastSibling();
+            if (blackFade != null)
+                blackFade.transform.SetAsLastSibling();
+
             // end
             endRoot = new GameObject("End", typeof(RectTransform));
             endRoot.transform.SetParent(root, false);
@@ -7708,9 +7733,15 @@ namespace Elandrula
             ert.anchorMin = ert.anchorMax = new Vector2(0.5f, 0.62f);
             ert.anchoredPosition = Vector2.zero;
             ert.sizeDelta = new Vector2(1400f, 140f);
+            // v0.6.56 audit: direct Restart left
+            // FadeRestart uncalled (dead branch)
+            // and let this button reload the scene
+            // mid-FadeToMenu; route through the
+            // fade so restartTransition makes the
+            // two end buttons mutually exclusive
             MakeButton(endRoot.transform, "再来一次",
                 new Vector2(0.5f, 0.38f), Vector2.zero,
-                new Vector2(420f, 115f), 50, Restart);
+                new Vector2(420f, 115f), 50, FadeRestart);
             // v0.6.18 audit: settlement had no way
             // back to the menu (only scene reload +
             // 10s intro replay, back key dead in
@@ -8223,8 +8254,8 @@ namespace Elandrula
                 settingsRoot.SetActive(false);
             else if (helpRoot != null && helpRoot.activeSelf)
                 helpRoot.SetActive(false);
-            else if (state == State.Playing && paused)
-                TogglePause();
+            // v0.6.56 audit: paused/unpaused were
+            // two branches doing the same toggle
             else if (state == State.Playing)
                 TogglePause();
             // v0.6.21 audit: Dead/Won back did nothing
@@ -10209,6 +10240,13 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             RefreshInteract();
             UpdatePickups();
             UpdateLookBack(dt);
+            // v0.6.56 audit: Die inside
+            // UpdateLookBack flips state to Dead;
+            // the sigh timer still ran that frame
+            // and a due sigh sounded over the
+            // death fade. Nothing below runs once
+            // the run has ended.
+            if (state != State.Playing) return;
             UpdateChildSigh(dt);
             // v0.6.18 audit: win line checked position
             // only; with the exit door openable in the
@@ -11300,7 +11338,8 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 screamSegIdx % screamClips.Length];
             screamSegIdx = (screamSegIdx + 1)
                 % screamClips.Length; // v0.6.55 wrap
-            if (clip == null) return;
+            if (clip == null || screamSrc == null)
+                return; // v0.6.56 audit: see Die
             screamSrc.clip = clip;
             screamSrc.time = 0f;
             screamSrc.Play();
@@ -11318,7 +11357,13 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             // veins stay visible for the death fade
             lbActive = false;
             veinRoot.SetActive(true);
-            if (!screamSrc.isPlaying)
+            // v0.6.56 audit: the null check sat in
+            // the else-if after screamSrc was
+            // already dereferenced (dead guard);
+            // a failed BuildAudio stage made Die
+            // throw and the settlement never open
+            if (screamSrc != null
+                && !screamSrc.isPlaying)
             {
                 screamSrc.volume = sfxVol;
                 screamSrc.pitch = 1f;
