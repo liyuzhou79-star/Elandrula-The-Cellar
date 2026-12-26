@@ -277,7 +277,7 @@ namespace Elandrula
         // pause / settings was hardcoded in three
         // places and could drift from the package;
         // read the package version, const fallback
-        const string AppVersionFallback = "0.6.67";
+        const string AppVersionFallback = "0.6.68";
         static string AppVersion()
         {
             string v = Application.version;
@@ -2278,7 +2278,24 @@ namespace Elandrula
             new object[] { -10f, -34f, true, 0 }, // 西10
             new object[] { 10f, -34f, true, 0 }, // 东9
             new object[] { 7f, -14f, false, 0 }, // 北9
-            new object[] { 0f, -36f, true, 2 }, // exit south
+            // v0.6.68 user device feedback: the exit
+            // door sat at the far end of the south
+            // corridor (world z=-46.8), so turning
+            // round at spawn showed only the broken
+            // 2.6m connector mouth in the south wall
+            // (bare posts, no door) and escaping meant
+            // walking that whole corridor again. The
+            // big door now fills the spawn room's
+            // south wall itself (raw z=-28, world
+            // -36.4, 3.9m behind spawn): the wall
+            // segment there is cut away by the
+            // connector, so this door takes the
+            // unmatched-door rebuild below -- a 2.6m
+            // wall piece with the door gap and lintel
+            // exactly filling the mouth, no side
+            // holes. West/north/east corridor mouths
+            // unchanged.
+            new object[] { 0f, -28f, true, 2 }, // exit, spawn south wall
         };
         // v0.6.43 spawn presets: 6 sets rotate in
         // order, then cycle. Preset 1 fixed as
@@ -9450,7 +9467,15 @@ namespace Elandrula
             if (nearExit)
                 label = exitDoor.target > 1f ? "关门" : "打开";
             else if (nearDoor != null && !nearExit)
-                label = nearDoor.target > 1f ? "关门" : "开门";
+                // v0.6.68 audit: a locked door read
+                // plain "开门" -- without a key the
+                // tap only rattled it, with a key
+                // it silently spent one. Say which.
+                // (All four glyphs are in the Long
+                // Cang subset, cmap-checked.)
+                label = nearDoor.locked
+                    ? (keysHeld > 0 ? "钥匙开门" : "锁着的")
+                    : nearDoor.target > 1f ? "关门" : "开门";
             interactBtn.gameObject.SetActive(label != null);
             if (label != null) interactLabel.text = label;
         }
@@ -9738,6 +9763,23 @@ namespace Elandrula
                 FlushPrefsSave();
             HandleBackKey(); // v0.6.7
             float dt = Time.deltaTime;
+            // v0.6.68 audit: scream escape fade,
+            // driven here so it also runs in Won
+            // (see UpdateLookBack note). Paused
+            // dt=0 freezes it with its paused
+            // source, exactly as before.
+            if (lbFade >= 0f && screamSrc != null)
+            {
+                lbFade += Mathf.Min(dt, 0.1f);
+                float fk2 = Mathf.Clamp01(lbFade / 1.4f);
+                screamSrc.pitch =
+                    Mathf.Lerp(1f, 0.55f, fk2);
+                screamGainK = 1f - fk2; // v0.6.57
+                screamSrc.volume =
+                    sfxVol * screamGainK;
+                if (fk2 >= 1f)
+                { screamSrc.Stop(); lbFade = -1f; }
+            }
             // v0.6.55 audit: key spin / door shake /
             // title flicker / menu-head twitch read
             // Sin(Time.time * 55..70); after hours
@@ -11267,8 +11309,14 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             // books won the game. Escape needs the
             // full deposit; short of it the passage
             // just leads back in, no narration.
+            // v0.6.68: escape line moved with the
+            // door -- stepping 1.4m out of the big
+            // door behind spawn (world z=-36.4)
+            // wins; no south-corridor walk. Short
+            // of 8 books the little chamber beyond
+            // is a dead end to walk back from.
             if (deposited >= BooksTotal
-                && playerT.position.z < -48.8f
+                && playerT.position.z < -37.8f
                 && Mathf.Abs(playerT.position.x) < 2.6f)
                 Win();
         }
@@ -11898,16 +11946,12 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             // could not register. Clamp the encounter
             // clock to 0.1s; >=10fps unchanged.
             dt = Mathf.Min(dt, 0.1f);
-            if (lbFade >= 0f && screamSrc != null)
-            {
-                lbFade += dt;
-                float k = Mathf.Clamp01(lbFade / 1.4f);
-                screamSrc.pitch = Mathf.Lerp(1f, 0.55f, k);
-                screamGainK = 1f - k; // v0.6.57
-                screamSrc.volume =
-                    sfxVol * screamGainK;
-                if (k >= 1f) { screamSrc.Stop(); lbFade = -1f; }
-            }
+            // v0.6.68 audit: the scream escape fade
+            // (lbFade) moved to the main Update --
+            // it only ran here, so winning while
+            // she was seen left the scream at full
+            // volume over the white fade / end
+            // screen (UpdateLookBack stops at Won)
             if (!ghostEnabled)
             {
                 if (lbActive) EndEncounter();
@@ -12596,7 +12640,26 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
         {
             if (state != State.Playing) return;
             state = State.Won;
+            // v0.6.68 audit: winning while she was
+            // seen (backing out of the exit facing
+            // her) hid her the same frame, before
+            // the white fade covered anything, and
+            // her scream played out at full volume
+            // over the settlement (v0.6.49 fixed
+            // the veins on this path, not her or
+            // the scream). Keep her standing
+            // through the fade -- the opaque white
+            // sheet and the menu/new-run paths
+            // hide her as before -- and fade the
+            // scream like an escape. A fade already
+            // running keeps its place.
+            bool wasSeen = lbActive && lbSeen;
             EndEncounter();
+            if (wasSeen && ghostT != null)
+                ghostT.gameObject.SetActive(true);
+            if (lbFade < 0f && screamSrc != null
+                && screamSrc.isPlaying)
+                lbFade = 0f;
             hudRoot.SetActive(false);
             StartCoroutine(EndRoutine(true));
         }
