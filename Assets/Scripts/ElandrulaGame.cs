@@ -277,7 +277,7 @@ namespace Elandrula
         // pause / settings was hardcoded in three
         // places and could drift from the package;
         // read the package version, const fallback
-        const string AppVersionFallback = "0.6.62";
+        const string AppVersionFallback = "0.6.63";
         static string AppVersion()
         {
             string v = Application.version;
@@ -5087,6 +5087,11 @@ namespace Elandrula
                 go.transform.SetParent(transform, false);
                 var fb = new GameObject("Fallback");
                 fb.transform.SetParent(go.transform, false);
+                // v0.6.63 audit: fallback cover bottom
+                // floated 0.02 over the floor (go y
+                // 0.07, cover half-height 0.05)
+                fb.transform.localPosition =
+                    new Vector3(0f, -0.02f, 0f);
                 var cov = Box("BookCover", Vector3.zero,
                     new Vector3(0.44f, 0.10f, 0.62f),
                     cover, fb.transform);
@@ -5095,8 +5100,11 @@ namespace Elandrula
                 var pg = Box("BookPages", Vector3.zero,
                     new Vector3(0.40f, 0.07f, 0.58f),
                     pages, fb.transform);
+                // v0.6.63 audit: pages box was fully
+                // inside the cover box (invisible);
+                // shift so the page edge protrudes
                 pg.transform.localPosition =
-                    new Vector3(0.015f, 0.012f, 0f);
+                    new Vector3(0.035f, 0.012f, 0f);
                 Destroy(pg.GetComponent<Collider>());
                 var model = new GameObject("Model");
                 model.transform.SetParent(go.transform, false);
@@ -5187,14 +5195,36 @@ namespace Elandrula
                     new Vector2(room[2], room[1]),
                     new Vector2(room[2], room[3]),
                 };
-                System.Array.Sort(corners, (a, b) =>
-                    (a - new Vector2(bp[0], bp[1]))
-                        .sqrMagnitude.CompareTo(
-                    (b - new Vector2(bp[0], bp[1]))
-                        .sqrMagnitude));
-                Vector2 corner = corners[0];
-                foreach (var c in corners)
+                // v0.6.63 audit: centre preset points
+                // are equidistant from all four
+                // corners, so Array.Sort (unstable)
+                // plus float noise picked the corner
+                // -- placement differed from the
+                // annotated maps and was not
+                // reproducible from the preset data.
+                // Rank by distance with a tolerance,
+                // ties keep the fixed corner order.
+                var order = new[] { 0, 1, 2, 3 };
+                for (int a = 0; a < 4; a++)
+                for (int b = a + 1; b < 4; b++)
                 {
+                    float da = (corners[order[a]]
+                        - new Vector2(bp[0], bp[1]))
+                        .sqrMagnitude;
+                    float db = (corners[order[b]]
+                        - new Vector2(bp[0], bp[1]))
+                        .sqrMagnitude;
+                    if (db < da - 0.001f)
+                    {
+                        int tmp = order[a];
+                        order[a] = order[b];
+                        order[b] = tmp;
+                    }
+                }
+                Vector2 corner = corners[order[0]];
+                foreach (int oi in order)
+                {
+                    var c = corners[oi];
                     bool nearDoor = false;
                     foreach (var d in MapDoors)
                     {
@@ -5255,8 +5285,15 @@ namespace Elandrula
                 target = new Vector2(kp[0], kp[1]);
             }
             // snap to the nearest built wall segment
+            // v0.6.63 audit: corridor anchors sit
+            // centred between two walls, equidistant
+            // snaps were decided by float noise;
+            // tolerance keeps the first segment so
+            // placement is reproducible and matches
+            // the annotated maps
             float bestD = float.MaxValue;
             Vector2 bestP = target, bestDir = Vector2.right;
+            Vector2 segA = target, segB = target;
             foreach (var sg in wallSegs)
             {
                 var a = new Vector2(sg[0], sg[1]);
@@ -5268,10 +5305,11 @@ namespace Elandrula
                     Vector2.Dot(target - a, ab) / len2);
                 var p = a + ab * t;
                 float d = (target - p).sqrMagnitude;
-                if (d < bestD)
+                if (d < bestD - 0.0001f)
                 {
                     bestD = d; bestP = p;
                     bestDir = ab / Mathf.Sqrt(len2);
+                    segA = a; segB = b;
                 }
             }
             // slide away from a door opening
@@ -5287,13 +5325,37 @@ namespace Elandrula
                     bestP += bestDir * side * (1.1f - dist);
                 }
             }
-            var normal2 = target - bestP;
-            if (normal2.sqrMagnitude < 0.0001f)
-                normal2 = new Vector2(-bestDir.y, bestDir.x);
-            normal2.Normalize();
+            // v0.6.63 audit: the door slide could
+            // push the key past the segment end,
+            // floating around the corner; clamp
+            // along the wall inside the segment
+            {
+                float segLen = Vector2.Distance(segA, segB);
+                float along = Vector2.Dot(
+                    bestP - segA, bestDir);
+                float clamped = Mathf.Clamp(along,
+                    0.15f, Mathf.Max(0.15f, segLen - 0.15f));
+                bestP += bestDir * (clamped - along);
+            }
+            // v0.6.63 audit: the normal pointed at
+            // the target, so door-slid keys hung
+            // crooked (up to 29 degrees) with one
+            // edge deeper in the wall. Use the wall
+            // perpendicular on the target side so
+            // the key lies flat against the wall.
+            var normal2 = new Vector2(-bestDir.y, bestDir.x);
+            if (Vector2.Dot(normal2, target - bestP) < 0f)
+                normal2 = -normal2;
+            // v0.6.63 audit: wall boxes are 0.25
+            // thick centred on the segment, face
+            // 0.125 out; centre offset 0.09 buried
+            // the whole key (half-thickness ~0.027,
+            // front face 0.117 < 0.125) inside the
+            // wall, invisible. 0.17 = face +
+            // half-thickness + ~0.018 gap.
             var pos = new Vector3(
-                bestP.x + normal2.x * 0.09f, 1.35f,
-                bestP.y + normal2.y * 0.09f);
+                bestP.x + normal2.x * 0.17f, 1.35f,
+                bestP.y + normal2.y * 0.17f);
             keys[i].transform.position = pos;
             keys[i].transform.rotation = Quaternion.LookRotation(
                 new Vector3(normal2.x, 0f, normal2.y));
@@ -9219,6 +9281,16 @@ namespace Elandrula
                 Vector3 bp = b.transform.position;
                 float dx = bp.x - p.x, dz = bp.z - p.z;
                 if (dx * dx + dz * dz > 1.21f) continue;
+                // v0.6.63 audit: corner books sit
+                // 0.55 from the wall, player centre
+                // ~0.445 from the far face, so the
+                // 1.1 radius reached ~1.0 through
+                // the wall -- locked-room books
+                // (north8/east4) could be stolen
+                // from the corridor without a key.
+                // Block pickup across a wall; an
+                // open door still allows it.
+                if (OcclusionCount(bp) > 0) continue;
                 b.SetActive(false);
                 deposited++;
                 PlaySfx(bookClip, 0.75f);
@@ -9256,6 +9328,10 @@ namespace Elandrula
                 Vector3 kp = k.transform.position;
                 float dx = kp.x - p.x, dz = kp.z - p.z;
                 if (dx * dx + dz * dz > 1.21f) continue;
+                // v0.6.63 audit: wall-hung keys were
+                // likewise pickable from the far
+                // side of the wall (~0.6 away)
+                if (OcclusionCount(kp) > 0) continue;
                 k.SetActive(false);
                 keysHeld++;
                 PlaySfx(keyClip, 0.8f);
