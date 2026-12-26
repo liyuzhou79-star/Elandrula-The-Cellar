@@ -277,7 +277,7 @@ namespace Elandrula
         // pause / settings was hardcoded in three
         // places and could drift from the package;
         // read the package version, const fallback
-        const string AppVersionFallback = "0.6.64";
+        const string AppVersionFallback = "0.6.65";
         static string AppVersion()
         {
             string v = Application.version;
@@ -2662,6 +2662,7 @@ namespace Elandrula
             // 4 keys all outside the locked rooms.
             PlaceBooks();
             PlaceKeys();
+            PlaceShelves(); // v0.6.65
         }
 
         // v0.1.6 atmosphere: damp stain decals on real wall
@@ -5158,6 +5159,14 @@ namespace Elandrula
                 var model = new GameObject("Model");
                 model.transform.SetParent(go.transform, false);
                 keys.Add(go);
+                // v0.6.65 wall hook holder at the
+                // same wall spot (model loads async)
+                var hook = new GameObject("Hook");
+                hook.transform.SetParent(transform, false);
+                var hookModel = new GameObject("Model");
+                hookModel.transform.SetParent(
+                    hook.transform, false);
+                hooks.Add(hook);
                 PlaceKeyAt(i, 0);
             }
             LoadBookKeyModels();
@@ -5358,132 +5367,320 @@ namespace Elandrula
             // front face 0.117 < 0.125) inside the
             // wall, invisible. 0.17 = face +
             // half-thickness + ~0.018 gap.
+            // v0.6.65: with the hook model in, the
+            // key hangs in front of the hook tip
+            // (plate back flush on the wall face,
+            // tip ~0.29 out from the centreline)
+            float keyOff = hookLoaded ? 0.255f : 0.17f;
             var pos = new Vector3(
-                bestP.x + normal2.x * 0.17f, 1.35f,
-                bestP.y + normal2.y * 0.17f);
+                bestP.x + normal2.x * keyOff, 1.35f,
+                bestP.y + normal2.y * keyOff);
             keys[i].transform.position = pos;
             keys[i].transform.rotation = Quaternion.LookRotation(
                 new Vector3(normal2.x, 0f, normal2.y));
+            lastKeyPreset = preset;
+            if (i < hooks.Count)
+            {
+                hooks[i].transform.position = new Vector3(
+                    bestP.x + normal2.x * 0.206f, 1.48f,
+                    bestP.y + normal2.y * 0.206f);
+                hooks[i].transform.rotation =
+                    Quaternion.LookRotation(
+                        new Vector3(normal2.x, 0f,
+                            normal2.y));
+            }
             Debug.Log("[Elandrula] key " + i + " preset "
                 + preset + " at " + pos.x.ToString("F1")
                 + "," + pos.z.ToString("F1"));
         }
 
+        // v0.6.65: hook / shelf / exit-door models
+        // (Hunyuan3D-2 shape + user three-view
+        // projection texture, same route as the
+        // books/keys). Load failure keeps every
+        // geometry fallback exactly as before.
+        readonly List<GameObject> hooks =
+            new List<GameObject>();
+        readonly List<GameObject> shelves =
+            new List<GameObject>();
+        bool hookLoaded;
+        int lastKeyPreset;
+
+        void PlaceShelves()
+        {
+            // west3 / east3 / north7 / north8 rooms,
+            // against the wall opposite the door,
+            // clear of door swings and book corners
+            var spots = new[]
+            {
+                new Vector4(-47.775f, 22.1f, 90f, 0f),
+                new Vector4(47.775f, 22.1f, -90f, 0f),
+                new Vector4(-13.65f, 41.275f, 180f, 0f),
+                new Vector4(17.55f, 41.275f, 180f, 0f),
+            };
+            var wood = ResMat("Plank", 1f);
+            foreach (var s in spots)
+            {
+                var go = new GameObject("Shelf");
+                go.transform.SetParent(transform, false);
+                go.transform.position =
+                    new Vector3(s.x, 1.0f, s.y);
+                go.transform.rotation =
+                    Quaternion.Euler(0f, s.z, 0f);
+                var fb = Box("ShelfFallback",
+                    go.transform.position,
+                    new Vector3(1.8f, 2.0f, 0.4f),
+                    wood, go.transform);
+                fb.transform.localPosition = Vector3.zero;
+                fb.transform.localRotation =
+                    Quaternion.identity;
+                var model = new GameObject("Model");
+                model.transform.SetParent(
+                    go.transform, false);
+                shelves.Add(go);
+            }
+        }
+
+        async System.Threading.Tasks.Task<GameObject>
+            LoadTemplateRaw(string name, float emission)
+        {
+            try
+            {
+                var bytes = Resources.Load<TextAsset>(name);
+                if (bytes == null)
+                {
+                    Debug.LogError("[Elandrula] "
+                        + name + " bytes missing");
+                    return null;
+                }
+                var root = new GameObject(name + "Template");
+                root.transform.SetParent(transform, false);
+                root.SetActive(false);
+                var scene = new GameObject("Scene");
+                scene.transform.SetParent(
+                    root.transform, false);
+                var gltf = new GltfImport();
+                bool ok = await gltf.Load(bytes.bytes)
+                    && await gltf
+                        .InstantiateMainSceneAsync(
+                            scene.transform);
+                if (!ok)
+                {
+                    Debug.LogError("[Elandrula] "
+                        + name + " glb load failed");
+                    Destroy(root);
+                    return null;
+                }
+                foreach (var rend in scene
+                    .GetComponentsInChildren<Renderer>(true))
+                {
+                    var origMats = rend.sharedMaterials;
+                    var mats = new Material[origMats.Length];
+                    for (int m = 0; m < mats.Length; m++)
+                    {
+                        Texture tex = null;
+                        var src = origMats[m];
+                        if (src != null)
+                        {
+                            foreach (var pn in src
+                                .GetTexturePropertyNames())
+                            {
+                                var t = src.GetTexture(pn);
+                                if (t != null)
+                                { tex = t; break; }
+                            }
+                            if (tex == null)
+                                tex = src.mainTexture;
+                        }
+                        mats[m] = new Material(Shader.Find(
+                            "Universal Render Pipeline/Lit"));
+                        if (tex != null)
+                        {
+                            mats[m].SetTexture(
+                                "_BaseMap", tex);
+                            mats[m].EnableKeyword(
+                                "_EMISSION");
+                            mats[m].SetTexture(
+                                "_EmissionMap", tex);
+                            mats[m].SetColor(
+                                "_EmissionColor",
+                                new Color(emission,
+                                    emission, emission));
+                        }
+                        mats[m].color = Color.white;
+                        mats[m].SetFloat(
+                            "_Smoothness", 0.15f);
+                        mats[m].SetFloat("_Metallic", 0f);
+                    }
+                    rend.materials = mats;
+                    var col = rend.GetComponent<Collider>();
+                    if (col != null) Destroy(col);
+                }
+                Debug.Log("[Elandrula] " + name
+                    + " model loaded");
+                return root;
+            }
+            catch (Exception e)
+            {
+                Debug.LogError("[Elandrula] " + name
+                    + " load exception: " + e.Message);
+                return null;
+            }
+        }
+
+        // clone a template under a holder; scale and
+        // centre are in template (model) space
+        GameObject PlaceModelClone(GameObject template,
+            Transform holder, Vector3 scale,
+            Vector3 centre, Vector3 localPos)
+        {
+            if (template == null || holder == null)
+                return null;
+            var clone = Instantiate(template, holder);
+            clone.SetActive(true);
+            clone.transform.localPosition = localPos;
+            clone.transform.localRotation =
+                Quaternion.identity;
+            clone.transform.localScale = scale;
+            var scene = clone.transform.Find("Scene");
+            if (scene != null)
+                scene.localPosition = -centre;
+            return clone;
+        }
+
+        // uniform scale to a target height, centred
+        void PlaceModelByHeight(GameObject template,
+            Transform holder, float height)
+        {
+            if (template == null) return;
+            var scene = template.transform.Find("Scene");
+            var b = BoundsOf(scene.gameObject);
+            if (b.size.y < 0.01f) return;
+            float sc = height / b.size.y;
+            PlaceModelClone(template, holder,
+                new Vector3(sc, sc, sc), b.center,
+                Vector3.zero);
+        }
+
         async void LoadBookKeyModels()
         {
-            string[] names =
-                { "BookEye", "BookCross", "KeyOct", "KeyTre" };
-            float[] heights = { 0.62f, 0.62f, 0.42f, 0.42f };
-            var templates = new GameObject[4];
-            for (int n = 0; n < names.Length; n++)
-            {
-                try
-                {
-                    var bytes = Resources.Load<TextAsset>(names[n]);
-                    if (bytes == null)
-                    {
-                        Debug.LogError("[Elandrula] "
-                            + names[n] + " bytes missing");
-                        continue;
-                    }
-                    var root = new GameObject(names[n] + "Template");
-                    root.transform.SetParent(transform, false);
-                    root.SetActive(false);
-                    var scene = new GameObject("Scene");
-                    scene.transform.SetParent(root.transform, false);
-                    var gltf = new GltfImport();
-                    bool ok = await gltf.Load(bytes.bytes)
-                        && await gltf.InstantiateMainSceneAsync(
-                            scene.transform);
-                    if (!ok)
-                    {
-                        Debug.LogError("[Elandrula] "
-                            + names[n] + " glb load failed");
-                        Destroy(root);
-                        continue;
-                    }
-                    var b = BoundsOf(scene);
-                    if (b.size.y > 0.01f)
-                    {
-                        scene.transform.localPosition = -b.center;
-                        float sc = heights[n] / b.size.y;
-                        root.transform.localScale =
-                            new Vector3(sc, sc, sc);
-                    }
-                    foreach (var rend in scene
-                        .GetComponentsInChildren<Renderer>(true))
-                    {
-                        var origMats = rend.sharedMaterials;
-                        var mats = new Material[origMats.Length];
-                        for (int m = 0; m < mats.Length; m++)
-                        {
-                            Texture tex = null;
-                            var src = origMats[m];
-                            if (src != null)
-                            {
-                                foreach (var pn in src
-                                    .GetTexturePropertyNames())
-                                {
-                                    var t = src.GetTexture(pn);
-                                    if (t != null)
-                                    { tex = t; break; }
-                                }
-                                if (tex == null)
-                                    tex = src.mainTexture;
-                            }
-                            mats[m] = new Material(Shader.Find(
-                                "Universal Render Pipeline/Lit"));
-                            if (tex != null)
-                            {
-                                mats[m].SetTexture("_BaseMap", tex);
-                                mats[m].EnableKeyword("_EMISSION");
-                                mats[m].SetTexture(
-                                    "_EmissionMap", tex);
-                                mats[m].SetColor("_EmissionColor",
-                                    new Color(0.22f, 0.22f, 0.22f));
-                            }
-                            mats[m].color = Color.white;
-                            mats[m].SetFloat("_Smoothness", 0.15f);
-                            mats[m].SetFloat("_Metallic", 0f);
-                        }
-                        rend.materials = mats;
-                        var col = rend.GetComponent<Collider>();
-                        if (col != null) Destroy(col);
-                    }
-                    templates[n] = root;
-                    Debug.Log("[Elandrula] " + names[n]
-                        + " model loaded h="
-                        + heights[n].ToString("F2"));
-                }
-                catch (Exception e)
-                {
-                    Debug.LogError("[Elandrula] " + names[n]
-                        + " load exception: " + e.Message);
-                }
-            }
+            var bookEye = await LoadTemplateRaw(
+                "BookEye", 0.22f);
+            var bookCross = await LoadTemplateRaw(
+                "BookCross", 0.22f);
+            var keyOct = await LoadTemplateRaw(
+                "KeyOct", 0.22f);
+            var keyTre = await LoadTemplateRaw(
+                "KeyTre", 0.22f);
+            var bookT = new[] { bookEye, bookCross };
+            var keyT = new[] { keyOct, keyTre };
             for (int i = 0; i < books.Count; i++)
             {
-                var t = templates[i % 2];
+                var t = bookT[i % 2];
                 if (t == null) continue;
-                var holder = books[i].transform.Find("Model");
-                var clone = Instantiate(t, holder);
-                clone.SetActive(true);
-                clone.transform.localPosition = Vector3.zero;
-                clone.transform.localRotation = Quaternion.identity;
-                var fb = books[i].transform.Find("Fallback");
-                if (fb != null) fb.gameObject.SetActive(false);
+                PlaceModelByHeight(t,
+                    books[i].transform.Find("Model"),
+                    0.62f);
+                var fb = books[i].transform
+                    .Find("Fallback");
+                if (fb != null)
+                    fb.gameObject.SetActive(false);
             }
             for (int i = 0; i < keys.Count; i++)
             {
-                var t = templates[2 + (i % 2)];
+                var t = keyT[i % 2];
                 if (t == null) continue;
-                var holder = keys[i].transform.Find("Model");
-                var clone = Instantiate(t, holder);
-                clone.SetActive(true);
-                clone.transform.localPosition = Vector3.zero;
-                clone.transform.localRotation = Quaternion.identity;
-                var fb = keys[i].transform.Find("Fallback");
-                if (fb != null) fb.gameObject.SetActive(false);
+                PlaceModelByHeight(t,
+                    keys[i].transform.Find("Model"),
+                    0.42f);
+                var fb = keys[i].transform
+                    .Find("Fallback");
+                if (fb != null)
+                    fb.gameObject.SetActive(false);
+            }
+            // v0.6.65 wall hook at every key spot;
+            // keys then hang in front of the hook
+            // tip instead of flat on the wall
+            var hookT = await LoadTemplateRaw(
+                "Hook", 0.22f);
+            if (hookT != null)
+            {
+                for (int i = 0; i < hooks.Count; i++)
+                    PlaceModelByHeight(hookT,
+                        hooks[i].transform.Find("Model"),
+                        0.30f);
+                hookLoaded = true;
+                for (int i = 0; i < keys.Count; i++)
+                    PlaceKeyAt(i, lastKeyPreset);
+            }
+            // v0.6.65 bookshelves (closed generated
+            // body, front texture shows the shelves)
+            var shelfT = await LoadTemplateRaw(
+                "Shelf", 0.12f);
+            if (shelfT != null)
+            {
+                var scene = shelfT.transform
+                    .Find("Scene");
+                var b = BoundsOf(scene.gameObject);
+                var sc = new Vector3(
+                    1.8f / b.size.x, 2.0f / b.size.y,
+                    0.4f / b.size.z);
+                foreach (var sh in shelves)
+                {
+                    PlaceModelClone(shelfT,
+                        sh.transform.Find("Model"),
+                        sc, b.center, Vector3.zero);
+                    var fb = sh.transform
+                        .Find("ShelfFallback");
+                    if (fb != null)
+                    {
+                        // keep the collider, hide
+                        // only the fallback box visual
+                        var r = fb.GetComponent<Renderer>();
+                        if (r != null) r.enabled = false;
+                    }
+                }
+            }
+            // v0.6.65 exit double door: stone frame
+            // + two leaves split from one generated
+            // model, leaves ride the existing hinge
+            // pivots so swing/sound/win logic is
+            // untouched. All three parts share the
+            // full-model scale/centre.
+            var exitFrame = await LoadTemplateRaw(
+                "ExitFrame", 0.12f);
+            var exitL = await LoadTemplateRaw(
+                "ExitLeafL", 0.12f);
+            var exitR = await LoadTemplateRaw(
+                "ExitLeafR", 0.12f);
+            if (exitFrame != null && exitL != null
+                && exitR != null && exitDoor != null
+                && exitDoor.pivot2 != null)
+            {
+                var sc = new Vector3(0.889f, 1.328f,
+                    1.123f);
+                var holder = new GameObject(
+                    "ExitDoorModel");
+                holder.transform.SetParent(
+                    transform, false);
+                holder.transform.position =
+                    exitDoor.pos
+                    + new Vector3(0f, 1.3f, 0f);
+                PlaceModelClone(exitFrame,
+                    holder.transform, sc,
+                    Vector3.zero, Vector3.zero);
+                foreach (var lp in new[]
+                    { exitDoor.pivot, exitDoor.pivot2 })
+                    foreach (var r in lp
+                        .GetComponentsInChildren
+                            <Renderer>(true))
+                        r.enabled = false;
+                PlaceModelClone(exitL, exitDoor.pivot,
+                    sc, Vector3.zero,
+                    new Vector3(0.55f, 1.3f, 0f));
+                PlaceModelClone(exitR,
+                    exitDoor.pivot2, sc, Vector3.zero,
+                    new Vector3(-0.55f, 1.3f, 0f));
             }
         }
 
