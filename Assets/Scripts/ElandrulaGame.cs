@@ -683,6 +683,106 @@ namespace Elandrula
             return Mathf.Sin(phaseDelta) * 0.05f
                 * Mathf.Max(0f, left / 0.55f);
         }
+        // v0.6.101 audit: shake/sway offsets
+        // were added to the pivot rotation
+        // after the anti-clip swing check, so
+        // a locked panel rattled straight
+        // into a player standing against it
+        // (tip travel ~5.5cm, capsule surface
+        // already touching). Cap the visual
+        // offset by the clearance left:
+        // panelDist is centre-to-panel-
+        // centreline, contact is 0.36 (capsule
+        // 0.32 + panel half-thickness 0.04).
+        // At normal interact distance
+        // (panelDist >= 0.44) the cap exceeds
+        // the full 0.05 shake, so rate /
+        // amplitude / sway are unchanged;
+        // only a panel already against the
+        // player stops turning into them.
+        static float DoorOffsetCapped(float offset,
+            float panelDist, bool exit)
+        {
+            float leafLen = exit ? 0.55f : 1.1f;
+            float cap = Mathf.Max(0f,
+                (panelDist - 0.36f) / leafLen);
+            return Mathf.Clamp(offset, -cap, cap);
+        }
+        // v0.6.101 audit: occlusion treated
+        // any wall crossing within 0.648m of
+        // a door centre as open once the door
+        // passed 0.35 rad, but the gap half-
+        // width is 0.575m and at 0.36 rad the
+        // leaf still covers most of it (tip
+        // along-wall ~+0.48m) -- prompts,
+        // pickups and sound passed through a
+        // barely-open panel and through wall
+        // beside an open doorway, and a leaf
+        // swung into a corridor never counted
+        // at all. Judge the real leaf segment
+        // (hinge 0.55m from centre, ordinary
+        // leaf 1.1m, exit leaves 0.55m each)
+        // against the tested line. Endpoint
+        // grazes (t outside 0.02..0.98) do
+        // not count, so a door's own centre
+        // never blocks itself.
+        static bool SegmentCrossesXZ(Vector2 a,
+            Vector2 b, Vector2 c, Vector2 e)
+        {
+            Vector2 d = b - a;
+            Vector2 f = e - c;
+            float den = d.x * f.y - d.y * f.x;
+            Vector2 ca = c - a;
+            if (Mathf.Abs(den) < 0.000001f)
+            {
+                // parallel: only a collinear
+                // overlap of the interiors counts
+                if (Mathf.Abs(ca.x * d.y
+                        - ca.y * d.x) > 0.0001f)
+                    return false;
+                float lenSq = d.sqrMagnitude;
+                if (lenSq < 0.000001f) return false;
+                float t0 = Vector2.Dot(ca, d) / lenSq;
+                float t1 = Vector2.Dot(e - a, d)
+                    / lenSq;
+                float lo = Mathf.Min(t0, t1);
+                float hi = Mathf.Max(t0, t1);
+                return hi > 0.02f && lo < 0.98f
+                    && hi - lo > 0.0001f;
+            }
+            float t = (ca.x * f.y - ca.y * f.x) / den;
+            float u = (ca.x * d.y - ca.y * d.x) / den;
+            return t > 0.02f && t < 0.98f
+                && u >= 0f && u <= 1f;
+        }
+        static bool DoorLineBlocked(Vector2 a,
+            Vector2 b, Vector2 pos, bool horiz,
+            float angle, bool exit)
+        {
+            // leaf direction in XZ, matching
+            // LeafDist: yaw +angle about Y
+            float cs = Mathf.Cos(angle);
+            float sn = Mathf.Sin(angle);
+            Vector2 hinge1 = horiz
+                ? pos + new Vector2(-0.55f, 0f)
+                : pos + new Vector2(0f, -0.55f);
+            Vector2 dir1 = horiz
+                ? new Vector2(cs, -sn)
+                : new Vector2(sn, cs);
+            float len1 = exit ? 0.55f : 1.1f;
+            if (SegmentCrossesXZ(a, b, hinge1,
+                    hinge1 + dir1 * len1))
+                return true;
+            if (!exit) return false;
+            Vector2 hinge2 = horiz
+                ? pos + new Vector2(0.55f, 0f)
+                : pos + new Vector2(0f, 0.55f);
+            Vector2 dir2 = horiz
+                ? new Vector2(-cs, -sn)
+                : new Vector2(sn, -cs);
+            return SegmentCrossesXZ(a, b, hinge2,
+                hinge2 + dir2 * 0.55f);
+        }
         // v0.6.97 audit: the slider handle was
         // sized 48x48 via sizeDelta, but Unity
         // Slider rewrites the handle anchors to
@@ -819,7 +919,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.100";
+        const string AppVersionFallback = "0.6.101";
         static string AppVersion()
         {
             string v = Application.version;
@@ -8155,9 +8255,13 @@ namespace Elandrula
         // v0.2.3: how many walls / closed doors sit on
         // the straight line from a sound to the player.
         // Geometry only (wall segments + door states),
-        // no physics raycast. A crossing at an open
-        // door (angle > ~20deg) does not count; at a
-        // closed door it counts once.
+        // no physics raycast. v0.6.101: a crossing
+        // counts unless it passes through the real
+        // door gap (along-wall within the 1.15m gap)
+        // without crossing the actual leaf segment;
+        // wall beside an open doorway counts, a
+        // barely-open leaf counts, and a leaf swung
+        // into the room counts even off the wall line.
         int OcclusionCount(Vector3 src,
             Door exclude = null)
         {
@@ -8181,6 +8285,7 @@ namespace Elandrula
             Vector2 d = b - a;
             if (d.sqrMagnitude < 0.04f) return 0;
             int count = 0;
+            var counted = new HashSet<Door>();
             foreach (var sg in wallSegs)
             {
                 Vector2 c = new Vector2(sg[0], sg[1]);
@@ -8194,26 +8299,63 @@ namespace Elandrula
                 if (t <= 0.02f || t >= 0.98f
                     || u < 0f || u > 1f) continue;
                 Vector2 hit = a + d * t;
-                bool openDoor = false;
-                // v0.5.3: the sounding door itself is
-                // not a wall between player and sound
-                if (exclude != null)
-                {
-                    float ex = exclude.pos.x - hit.x;
-                    float ez = exclude.pos.z - hit.y;
-                    if (ex * ex + ez * ez < 0.49f)
-                        openDoor = true;
-                }
+                bool wallHoriz = Mathf.Abs(e.y) < 0.01f;
+                Door gapDoor = null;
                 foreach (var dr in doors)
                 {
-                    float dx = dr.pos.x - hit.x;
-                    float dz = dr.pos.z - hit.y;
-                    if (dx * dx + dz * dz < 0.42f
-                        && dr.angle > 0.35f)
-                    { openDoor = true; break; }
+                    if (dr.horiz != wallHoriz) continue;
+                    float along = wallHoriz
+                        ? hit.x - dr.pos.x
+                        : hit.y - dr.pos.z;
+                    float normal = wallHoriz
+                        ? hit.y - dr.pos.z
+                        : hit.x - dr.pos.x;
+                    if (Mathf.Abs(normal) > 0.02f)
+                        continue;
+                    // near this door's frame: the
+                    // leaf sweep below must not
+                    // count the same door twice
+                    if (Mathf.Abs(along) <= 0.72f)
+                        counted.Add(dr);
+                    if (Mathf.Abs(along) <= 0.575f)
+                    { gapDoor = dr; break; }
                 }
-                if (!openDoor) count++;
-                if (count >= 2) break;
+                if (gapDoor == null)
+                {
+                    count++;
+                }
+                else if (gapDoor == exclude)
+                {
+                    // v0.5.3: the sounding door
+                    // itself is not a wall between
+                    // player and sound -- v0.6.101
+                    // only through its real gap,
+                    // wall beside it counts above
+                }
+                else if (DoorLineBlocked(a, b,
+                        new Vector2(gapDoor.pos.x,
+                            gapDoor.pos.z),
+                        gapDoor.horiz, gapDoor.angle,
+                        gapDoor.exit))
+                {
+                    count++;
+                }
+                if (count >= 2) return count;
+            }
+            // v0.6.101: a leaf swung into the
+            // corridor/room blocks the line even
+            // where no wall line is crossed
+            foreach (var dr in doors)
+            {
+                if (dr == exclude
+                    || counted.Contains(dr)) continue;
+                if (DoorLineBlocked(a, b,
+                        new Vector2(dr.pos.x, dr.pos.z),
+                        dr.horiz, dr.angle, dr.exit))
+                {
+                    count++;
+                    if (count >= 2) break;
+                }
             }
             return count;
         }
@@ -11152,6 +11294,16 @@ namespace Elandrula
                 }
                 else d.swayT = -1f;
                 sh += sway;
+                // v0.6.101: shake/sway ride on top
+                // of the anti-clip-checked angle;
+                // cap them by the clearance left
+                // so the panel never turns into a
+                // player standing against it
+                if (sh != 0f && playerT != null)
+                    sh = DoorOffsetCapped(sh,
+                        DoorPanelDist(d, d.angle,
+                            playerT.position),
+                        d.exit);
                 // v0.2.6 track fastest nearby door for
                 // the speed-following creak loop
                 if (dt > 0f && playerT != null

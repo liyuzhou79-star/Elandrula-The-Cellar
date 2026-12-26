@@ -1385,6 +1385,95 @@ namespace Elandrula.EditorTools
                 knobVecOk = false;
                 creakVolOk = false;
             }
+            // v0.6.101: occlusion judges the
+            // real leaf segment (barely-open
+            // panel blocks, latch slit and full
+            // open pass, own centre never
+            // self-blocks); shake/sway offset
+            // capped by clearance left
+            bool doorOcclusionOk = false;
+            bool doorOffsetOk = false;
+            try
+            {
+                var gtN = typeof(Elandrula.ElandrulaGame);
+                var rbfN = System.Reflection
+                    .BindingFlags.NonPublic
+                    | System.Reflection.BindingFlags
+                        .Static;
+                var mL = gtN.GetMethod(
+                    "DoorLineBlocked", rbfN);
+                var mO = gtN.GetMethod(
+                    "DoorOffsetCapped", rbfN);
+                bool L(Vector2 a, Vector2 b,
+                        bool h, float ang, bool ex) =>
+                    mL != null && (bool)mL.Invoke(
+                        null, new object[] { a, b,
+                            Vector2.zero, h, ang, ex });
+                float O(float off, float pd,
+                        bool ex) =>
+                    mO != null ? (float)mO.Invoke(
+                        null, new object[] { off, pd,
+                            ex }) : -9f;
+                doorOcclusionOk = mL != null
+                    // closed ordinary, centre line
+                    && L(new Vector2(0f, -1f),
+                        new Vector2(0f, 1f),
+                        true, 0f, false)
+                    // barely open 0.36: leaf still
+                    // covers the centre line
+                    && L(new Vector2(0f, -1f),
+                        new Vector2(0f, 1f),
+                        true, 0.36f, false)
+                    // latch-side slit at 0.36 passes
+                    && !L(new Vector2(0.52f, -1f),
+                        new Vector2(0.52f, 1f),
+                        true, 0.36f, false)
+                    // fully open centre passes
+                    && !L(new Vector2(0f, -1f),
+                        new Vector2(0f, 1f),
+                        true, 1.75f, false)
+                    // vertical door, barely open
+                    && L(new Vector2(-1f, 0f),
+                        new Vector2(1f, 0f),
+                        false, 0.36f, false)
+                    // exit closed centre blocked,
+                    // exit open centre passes
+                    && L(new Vector2(0f, -1f),
+                        new Vector2(0f, 1f),
+                        true, 0f, true)
+                    && !L(new Vector2(0f, -1f),
+                        new Vector2(0f, 1f),
+                        true, 1.75f, true)
+                    // own centre never self-blocks
+                    && !L(Vector2.zero,
+                        new Vector2(0f, 1f),
+                        true, 0f, false)
+                    // open leaf swung into the room
+                    // blocks a line off the wall
+                    && L(Vector2.zero,
+                        new Vector2(-1f, -0.5f),
+                        true, 1.75f, false);
+                doorOffsetOk = mO != null
+                    && O(0.05f, 0.36f, false) == 0f
+                    && O(-0.05f, 0.30f, false) == 0f
+                    && O(0.05f, 0.44f, false) == 0.05f
+                    && O(-0.05f, 1f, false) == -0.05f
+                    && O(0.0105f, 0.44f, false)
+                        == 0.0105f
+                    && O(0.05f, 0.40f, false) > 0.036f
+                    && O(0.05f, 0.40f, false) < 0.037f
+                    && O(0.05f, 0.40f, true) == 0.05f
+                    && O(0.05f, 0.36f, true) == 0f;
+                Debug.Log("[ElandrulaSmoke] "
+                    + "doorOcclusionOk="
+                    + doorOcclusionOk
+                    + " doorOffsetOk=" + doorOffsetOk);
+            }
+            catch
+            {
+                doorOcclusionOk = false;
+                doorOffsetOk = false;
+            }
             bool player = GameObject.Find("Player") != null;
             // v0.6.95: she is inactive in the menu
             // by design (picture menu); Find
@@ -1446,6 +1535,7 @@ namespace Elandrula.EditorTools
                     && winLineOk
                     && glideOk && veinPulseOk
                     && knobVecOk && creakVolOk
+                    && doorOcclusionOk && doorOffsetOk
                     && shelfCount == 0
                     ? 0 : 2);
         }
