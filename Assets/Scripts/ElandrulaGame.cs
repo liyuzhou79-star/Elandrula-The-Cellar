@@ -277,7 +277,7 @@ namespace Elandrula
         // pause / settings was hardcoded in three
         // places and could drift from the package;
         // read the package version, const fallback
-        const string AppVersionFallback = "0.6.57";
+        const string AppVersionFallback = "0.6.58";
         static string AppVersion()
         {
             string v = Application.version;
@@ -595,6 +595,7 @@ namespace Elandrula
         // above ~55. No player resolution setting exists
         // to override; guard auto-recovers (DESIGN v0.2.0).
         float renderScale = 1f, lowFpsFor, highFpsFor;
+        float renderScaleRecoverT; // v0.6.58
         AudioReverbFilter stepReverb, sfxReverb, eventReverb;
         // v0.2.1 menu audio levels + PLAY fade guard
         AudioSource ambLoopSrc, dripLoopSrc;
@@ -4993,6 +4994,18 @@ namespace Elandrula
             cam.clearFlags =
                 CameraClearFlags.SolidColor;
             cam.backgroundColor = Color.black;
+            // v0.6.58 audit: the camera rendered
+            // every frame behind opaque UI (menu
+            // picture + black panel, intro cover,
+            // boot black cover) -- full HDR/MSAA/
+            // post at 144Hz for a black clear the
+            // overlay hides anyway (post vignette
+            // never reaches overlay UI). Start
+            // disabled; StartGameNow (the only
+            // route into Playing) enables it under
+            // the black fade. The AudioListener is
+            // a separate component, unaffected.
+            cam.enabled = false;
             RenderSettings.skybox = null;
             // v0.6.57 audit: the intro Ear listener
             // sat at the map origin forever and this
@@ -7871,6 +7884,10 @@ namespace Elandrula
             if (menuSceneRoot != null)
                 menuSceneRoot.SetActive(false); // v0.6.41 image menu
             if (cc != null) cc.enabled = false;
+            // v0.6.58 audit: menu picture is opaque
+            // overlay UI; stop rendering the cellar
+            // behind it (see BuildPlayer)
+            if (cam != null) cam.enabled = false;
             playerT.position = new Vector3(0f, 0f, 74.2f);
             playerT.rotation = Quaternion.identity;
             camT.localRotation = Quaternion.Euler(2.5f, 0f, 0f);
@@ -7972,6 +7989,10 @@ namespace Elandrula
         void StartGameNow()
         {
             state = State.Playing;
+            // v0.6.58 audit: camera was off behind
+            // the menu picture; on again here,
+            // still under the black fade
+            if (cam != null) cam.enabled = true;
             // v0.3.0 audit: no pause residue into game
             paused = false;
             ClearTouchState(false); // v0.6.20
@@ -8214,6 +8235,13 @@ namespace Elandrula
 
         IEnumerator FadeRestartRoutine(int gen)
         {
+            // v0.6.58 audit: start from the current
+            // alpha, not 0 -- from the death end
+            // screen the black sheet is already
+            // opaque, and resetting it flashed the
+            // corpse scene before fading back
+            float startA = blackFade != null
+                ? blackFade.color.a : 0f;
             float t = 0f;
             while (t < 0.35f)
             {
@@ -8221,7 +8249,8 @@ namespace Elandrula
                 t += Time.unscaledDeltaTime;
                 if (blackFade != null)
                     blackFade.color = new Color(0f, 0f, 0f,
-                        Mathf.Clamp01(t / 0.35f));
+                        Mathf.Lerp(startA, 1f,
+                            Mathf.Clamp01(t / 0.35f)));
                 yield return null;
             }
             if (blackFade != null)
@@ -8241,16 +8270,25 @@ namespace Elandrula
 
         IEnumerator FadeToMenuRoutine(int gen)
         {
+            // v0.6.58 audit: start from the current
+            // alpha/playFadeK, not 0/1 -- from the
+            // death end screen (black already
+            // opaque) or mid PLAY fade-in, the
+            // reset popped the sheet off for a
+            // frame before fading back to black
+            float startA = blackFade != null
+                ? blackFade.color.a : 0f;
+            float startK = playFadeK;
             float t = 0f;
             while (t < 0.35f)
             {
                 if (gen != fadeGen) yield break; // v0.6.55
                 t += Time.unscaledDeltaTime;
+                float fk = Mathf.Clamp01(t / 0.35f);
                 if (blackFade != null)
                     blackFade.color = new Color(0f, 0f, 0f,
-                        Mathf.Clamp01(t / 0.35f));
-                playFadeK = 1f - 0.8f
-                    * Mathf.Clamp01(t / 0.35f);
+                        Mathf.Lerp(startA, 1f, fk));
+                playFadeK = Mathf.Lerp(startK, 0.2f, fk);
                 yield return null;
             }
             if (blackFade != null)
@@ -8960,15 +8998,30 @@ namespace Elandrula
             if (dt > 0f && state != State.Playing
                 && renderScale < 1f)
             {
-                renderScale = Mathf.Min(1f,
-                    renderScale + dt * 0.1f);
-                var urp2 = GraphicsSettings
-                    .currentRenderPipeline
-                    as UniversalRenderPipelineAsset;
-                if (urp2 != null)
-                    urp2.renderScale = renderScale;
+                // v0.6.58 audit: this used to add
+                // dt*0.1 and write the URP asset
+                // every frame, so the intermediate
+                // render target was reallocated at
+                // a new size every frame for ~3s
+                // (432 reallocs at 144Hz) in the
+                // menu. Step +0.05 every 0.5s
+                // instead; same total recovery time,
+                // asset written only on a step.
+                renderScaleRecoverT += dt;
+                if (renderScaleRecoverT >= 0.5f)
+                {
+                    renderScaleRecoverT = 0f;
+                    renderScale = Mathf.Min(1f,
+                        renderScale + 0.05f);
+                    var urp2 = GraphicsSettings
+                        .currentRenderPipeline
+                        as UniversalRenderPipelineAsset;
+                    if (urp2 != null)
+                        urp2.renderScale = renderScale;
+                }
                 lowFpsFor = 0f; highFpsFor = 0f;
             }
+            else renderScaleRecoverT = 0f;
             // doors swing: v0.1.6 eased (fast start, slow
             // settle) with a tiny overshoot-free stop; the
             // knob turns first, then the panel follows
@@ -9269,7 +9322,10 @@ namespace Elandrula
                 : flashAfterglow;
             Color flashCol =
                 new Color(1f, 0.93f, 0.82f); // v0.6.5 gen-1
-            flash.color = flashCol;
+            // v0.6.58 audit: constant colour, write
+            // only on change (was every frame)
+            if (flash.color != flashCol)
+                flash.color = flashCol;
             if (false && state == State.Playing && flashOn && !lbActive
                 && Time.time >= nextFlashFlicker) // v0.6.5 no micro flicker
             {
@@ -9492,8 +9548,17 @@ namespace Elandrula
                 postVig.intensity.value = Mathf.MoveTowards(
                     postVig.intensity.value, vigTarget,
                     dt * 1.2f);
-                postVig.smoothness.value = state
-                    == State.Playing ? 0.55f : 0.32f;
+                // v0.6.58 audit: smoothness was
+                // assigned instantly by state while
+                // intensity eased, so the vignette
+                // shape popped on game/menu/death
+                // transitions; ease it too
+                postVig.smoothness.value =
+                    Mathf.MoveTowards(
+                        postVig.smoothness.value,
+                        state == State.Playing
+                            ? 0.55f : 0.32f,
+                        dt * 0.6f);
             }
             // v0.1.7 chromatic aberration swells during a
             // look-back encounter, settles back after
@@ -9552,9 +9617,15 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 float ak = darkAdapt * darkAdapt
                     * (3f - 2f * darkAdapt);
                 // v0.6.5 gen-1 fixed ambient/exposure
-                RenderSettings.ambientLight =
-                    new Color(0.10f, 0.10f, 0.11f);
-                if (postColor != null)
+                // v0.6.58 audit: write only on change
+                // (was unconditional 144x/s); the
+                // fixed values and the insurance
+                // semantics are unchanged
+                var ambT = new Color(0.10f, 0.10f, 0.11f);
+                if (RenderSettings.ambientLight != ambT)
+                    RenderSettings.ambientLight = ambT;
+                if (postColor != null
+                    && postColor.postExposure.value != 0f)
                     postColor.postExposure.value = 0f;
             }
             // v0.4.5 regional post tone (see field
@@ -9583,9 +9654,17 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                     tTint, dt * 2f);
                 regionSat = Mathf.MoveTowards(regionSat,
                     tSat, dt * 2f);
-                postWhite.temperature.value = regionTemp;
-                postWhite.tint.value = regionTint;
-                postColor.saturation.value = regionSat;
+                // v0.6.58 audit: change-only writes
+                if (postWhite.temperature.value
+                    != regionTemp)
+                    postWhite.temperature.value =
+                        regionTemp;
+                if (postWhite.tint.value != regionTint)
+                    postWhite.tint.value = regionTint;
+                if (postColor.saturation.value
+                    != regionSat)
+                    postColor.saturation.value =
+                        regionSat;
             }
             // v0.1.7 atmosphere distance culling (26m:
             // beyond flashlight range + fog, invisible)
