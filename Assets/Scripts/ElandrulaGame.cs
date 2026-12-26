@@ -277,7 +277,7 @@ namespace Elandrula
         // pause / settings was hardcoded in three
         // places and could drift from the package;
         // read the package version, const fallback
-        const string AppVersionFallback = "0.6.63";
+        const string AppVersionFallback = "0.6.64";
         static string AppVersion()
         {
             string v = Application.version;
@@ -358,11 +358,16 @@ namespace Elandrula
         // reposition count (room-exit follow)
         bool lbLocking;
         float lbLockT, lbLosLostT, lbUnseenLosT;
+        // v0.6.64 audit: face angle at the seen
+        // frame, so the stinger second hit can
+        // tell "pulled onto her" from "already
+        // centred" (see lock completion below)
+        float lbLockStartAng;
         int lbRepos;
         Vector3 lbSpawnPos, lbGlideDir;
         bool ghostReady;
         Vector3 ghostBaseScale = Vector3.one;
-        float lbFade = -1f, playStart, swipeSpeed, prevYaw;
+        float lbFade = -1f, playStart, swipeSpeed, prevYaw, prevPitch; // v0.6.64 prevPitch
         // v0.6.57 audit: scream gain coefficient
         // (1 at start, 1-k while fading out) so
         // ApplySfxVolume can rewrite the exact
@@ -8580,7 +8585,7 @@ namespace Elandrula
             ClearEncounterState(); // v0.6.9
             SetGhostTint(Color.white); // v0.6.6
             playerT.position = new Vector3(0f, 0.05f, -32.5f);
-            yaw = 0f; pitch = 0f; prevYaw = 0f;
+            yaw = 0f; pitch = 0f; prevYaw = 0f; prevPitch = 0f; // v0.6.64
             // v0.6.16 audit: movement residue from the
             // last run (fall speed, planar/sprint,
             // step/exertion, sway reference) rode into
@@ -9083,6 +9088,12 @@ namespace Elandrula
             if (!ghostEnabled && lbActive)
             {
                 if (screamSrc != null) screamSrc.Stop();
+                // v0.6.64 audit: the stinger source
+                // (v0.6.60) was not stopped here;
+                // toggling her off while paused left
+                // it frozen, and unpausing resumed
+                // the hit over a dead encounter
+                if (stingerSrc != null) stingerSrc.Stop();
                 lbFade = -1f;
                 // v0.3.0 audit: no sputter/duck residue
                 // after switching her off mid-encounter
@@ -11655,14 +11666,32 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             if (!ghostEnabled)
             {
                 if (lbActive) EndEncounter();
-                prevYaw = yaw;
+                prevYaw = yaw; prevPitch = pitch;
                 return;
             }
             float turnRate = dt > 0f
                 ? Mathf.Abs(Mathf.DeltaAngle(prevYaw, yaw)) / dt : 0f;
-            swipeSpeed = Mathf.Max(turnRate,
+            // v0.6.64 audit: adsorption pulls yaw
+            // and pitch and the stare angle is 3D,
+            // but fast-swipe speed measured yaw
+            // only. Flicking up to the -75 pitch
+            // clamp left the angle at ~67-72deg
+            // (<75), inside the stare branch:
+            // lbSide reset every frame, stare
+            // counted at 0.45x and full pitch pull
+            // dragged back, stare death in ~4.9s
+            // looking at the ceiling, while the
+            // same flick down (~78-83deg) escaped
+            // via the side timer. Fast swipe now
+            // takes the faster of the two axes;
+            // the spawn turning trigger below
+            // still reads yaw turnRate only.
+            float pitchRate = dt > 0f
+                ? Mathf.Abs(pitch - prevPitch) / dt : 0f;
+            swipeSpeed = Mathf.Max(
+                Mathf.Max(turnRate, pitchRate),
                 swipeSpeed * Mathf.Exp(-6f * dt));
-            prevYaw = yaw;
+            prevYaw = yaw; prevPitch = pitch;
 
             if (!lbActive)
             {
@@ -11802,6 +11831,7 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 // her scream.
                 lbLocking = true;
                 lbLockT = 0f;
+                lbLockStartAng = ang; // v0.6.64
                 lbLosLostT = 0f;
                 if (stingerSrc != null
                     && stingerClip != null)
@@ -11977,15 +12007,27 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 pitch = Mathf.MoveTowards(pitch,
                     Mathf.Clamp(lockPitch, -60f, 60f),
                     900f * dt);
-                prevYaw = yaw;
+                prevYaw = yaw; prevPitch = pitch;
                 if (ang < 6f || lbLockT > 0.35f)
                 {
                     lbLocking = false;
                     // v0.6.61 user: hit again as the
                     // crosshair lands on her (skipped
                     // only when she was already centred
-                    // and the start hit just fired)
-                    if (lbLockT > 0.15f
+                    // and the start hit just fired).
+                    // v0.6.64 audit: the gate was
+                    // lbLockT > 0.15s, but seen needs
+                    // her face in frame (start angle
+                    // at most ~58deg) and 900deg/s
+                    // lands in ~0.06s (sim 24-144fps:
+                    // lbLockT always <=0.125s), so the
+                    // second hit never fired in normal
+                    // play -- and did fire on the
+                    // 0.35s timeout, when the crosshair
+                    // never landed on her at all. Gate
+                    // on actually landing (ang < 6)
+                    // from a not-centred start instead.
+                    if (ang < 6f && lbLockStartAng > 12f
                         && stingerSrc != null
                         && stingerClip != null)
                     {
@@ -12049,8 +12091,9 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 // measured ~158 net, swipeSpeed fell
                 // under 170 and full pull dragged the
                 // player back to stare death. Measure
-                // player input only.
-                prevYaw = yaw;
+                // player input only. v0.6.64 same
+                // for pitch (fast-swipe speed).
+                prevYaw = yaw; prevPitch = pitch;
                 if (lbStare >= 2.2f) Die();
             }
             else if (lbSeen && ang > 85f)
