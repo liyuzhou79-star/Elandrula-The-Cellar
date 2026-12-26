@@ -277,7 +277,7 @@ namespace Elandrula
         // pause / settings was hardcoded in three
         // places and could drift from the package;
         // read the package version, const fallback
-        const string AppVersionFallback = "0.6.56";
+        const string AppVersionFallback = "0.6.57";
         static string AppVersion()
         {
             string v = Application.version;
@@ -351,6 +351,11 @@ namespace Elandrula
         bool ghostReady;
         Vector3 ghostBaseScale = Vector3.one;
         float lbFade = -1f, playStart, swipeSpeed, prevYaw;
+        // v0.6.57 audit: scream gain coefficient
+        // (1 at start, 1-k while fading out) so
+        // ApplySfxVolume can rewrite the exact
+        // level when the slider moves either way
+        float screamGainK = 1f;
         AudioSource screamSrc, musicSrc, stepSrc, sfxSrc;
         // v0.6.3 user: only door + flashlight sounds
         // stay; everything else dormant (code kept
@@ -4989,9 +4994,29 @@ namespace Elandrula
                 CameraClearFlags.SolidColor;
             cam.backgroundColor = Color.black;
             RenderSettings.skybox = null;
-            if (FindFirstObjectByType<AudioListener>()
-                == null)
+            // v0.6.57 audit: the intro Ear listener
+            // sat at the map origin forever and this
+            // check then kept the camera listenerless,
+            // so every 3D sound in the first session
+            // attenuated/panned from the origin
+            // (spawn doors ~0.08 gain, scream ~0.05)
+            // while a scene reload got the camera
+            // listener and sounded different. Move
+            // the existing listener onto the camera;
+            // the intro whoosh is 2D, unaffected.
+            var ear0 = FindFirstObjectByType
+                <AudioListener>();
+            if (ear0 == null)
                 camGo.AddComponent<AudioListener>();
+            else if (ear0.gameObject != camGo)
+            {
+                ear0.transform.SetParent(
+                    camGo.transform, false);
+                ear0.transform.localPosition =
+                    Vector3.zero;
+                ear0.transform.localRotation =
+                    Quaternion.identity;
+            }
 
             var flashGo = new GameObject("Flashlight");
             flashT = flashGo.transform;
@@ -6332,9 +6357,15 @@ namespace Elandrula
             if (heartSrc != null)
                 heartSrc.volume = Mathf.Min(
                     heartSrc.volume, 0.9f * sfxVol);
+            // v0.6.57 audit: Min-cap only followed
+            // the slider down; raising it in pause
+            // left a playing/paused scream at the
+            // old level (no Update writer, unlike
+            // breath/heart/creak). Exact rewrite
+            // from the tracked gain coefficient.
             if (screamSrc != null)
-                screamSrc.volume = Mathf.Min(
-                    screamSrc.volume, sfxVol);
+                screamSrc.volume =
+                    sfxVol * screamGainK;
             EnforceAudioGate();
         }
 
@@ -6462,6 +6493,31 @@ namespace Elandrula
             return z > -6.5f ? 2 : 0;
         }
 
+        // v0.6.57 audit: pure round-robin reused a
+        // still-playing source while another sat
+        // idle (one door burst fills the 4-source
+        // door pool; the air whoosh tail runs
+        // ~18s pitched down), and rewriting
+        // pitch/position/LP/reverb bent and
+        // teleported the previous clip's tail.
+        // Prefer an idle source from the rotation
+        // point; reuse busy only when all busy.
+        int PickPool(List<AudioSource> pool,
+            ref int idx)
+        {
+            int n = pool.Count;
+            for (int i = 0; i < n; i++)
+            {
+                int j = (idx + i) % n;
+                if (pool[j] != null
+                    && !pool[j].isPlaying)
+                { idx = (j + 1) % n; return j; }
+            }
+            int r = idx % n;
+            idx = (r + 1) % n;
+            return r;
+        }
+
         void PlaySfx(AudioClip clip, float vol = 1f,
             float pitch = 1f)
         {
@@ -6530,8 +6586,8 @@ namespace Elandrula
             if (clip == null) return;
             if (d == null || doorPool.Count == 0)
             { PlaySfx(clip, vol, pitch); return; }
-            int di = doorPoolIdx % doorPool.Count;
-            doorPoolIdx = (di + 1) % doorPool.Count; // v0.6.55 wrap
+            int di = PickPool(doorPool,
+                ref doorPoolIdx); // v0.6.57 idle first
             var src = doorPool[di];
             Vector3 pos = d.pos + Vector3.up * 1.2f;
             src.transform.position = pos;
@@ -6551,10 +6607,8 @@ namespace Elandrula
         {
             if (d == null || doorAirPool.Count == 0
                 || whooshClip == null) return;
-            int ai = doorAirPoolIdx
-                % doorAirPool.Count;
-            doorAirPoolIdx = (ai + 1)
-                % doorAirPool.Count; // v0.6.55 wrap
+            int ai = PickPool(doorAirPool,
+                ref doorAirPoolIdx); // v0.6.57
             var asrc = doorAirPool[ai];
             asrc.transform.position =
                 d.pos + Vector3.up * 1.2f;
@@ -6597,10 +6651,8 @@ namespace Elandrula
                 doorThudPend.RemoveAt(i);
                 if (doorAirPool.Count == 0
                     || doorClip == null) continue;
-                int ai = doorAirPoolIdx
-                    % doorAirPool.Count;
-                doorAirPoolIdx = (ai + 1)
-                    % doorAirPool.Count; // v0.6.55
+                int ai = PickPool(doorAirPool,
+                    ref doorAirPoolIdx); // v0.6.57
                 var asrc = doorAirPool[ai];
                 asrc.transform.position = t.pos;
                 if (doorAirReverbs[ai] != null)
@@ -6683,10 +6735,8 @@ namespace Elandrula
                 var e = echoPend[i];
                 echoPend.RemoveAt(i);
                 if (echoPool.Count == 0) continue;
-                var es = echoPool[echoPoolIdx
-                    % echoPool.Count];
-                echoPoolIdx = (echoPoolIdx + 1)
-                    % echoPool.Count; // v0.6.55 wrap
+                var es = echoPool[PickPool(echoPool,
+                    ref echoPoolIdx)]; // v0.6.57
                 es.transform.position = e.pos;
                 es.pitch = e.pitch;
                 es.PlayOneShot(e.clip, e.vol);
@@ -9791,10 +9841,9 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                         : dripRegion == 3
                             ? RRange(3.5f, 8.5f)
                             : RRange(2.5f, 7f));
-                int dripIdx = dripPoolIdx;
+                int dripIdx = PickPool(dripPool,
+                    ref dripPoolIdx); // v0.6.57
                 var ds = dripPool[dripIdx];
-                dripPoolIdx = (dripPoolIdx + 1)
-                    % dripPool.Count;
                 Vector3 rippleAt = Vector3.zero;
                 bool rippleOn = false;
                 if (state == State.Menu)
@@ -10885,7 +10934,9 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 lbFade += dt;
                 float k = Mathf.Clamp01(lbFade / 1.4f);
                 screamSrc.pitch = Mathf.Lerp(1f, 0.55f, k);
-                screamSrc.volume = Mathf.Lerp(sfxVol, 0f, k);
+                screamGainK = 1f - k; // v0.6.57
+                screamSrc.volume =
+                    sfxVol * screamGainK;
                 if (k >= 1f) { screamSrc.Stop(); lbFade = -1f; }
             }
             if (!ghostEnabled)
@@ -10978,6 +11029,13 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             }
 
             Vector3 face = ghostT.position + Vector3.up * 1.75f;
+            // v0.6.57 audit: scream source was placed
+            // once on the seen frame; her 0.3m glide
+            // and player movement then split the
+            // voice from the face. Follow while seen
+            // (escape fade tail stays where she was).
+            if (lbSeen && screamSrc != null)
+                screamSrc.transform.position = face;
             Vector3 toG = face - camT.position;
             float ang = Vector3.Angle(camT.forward, toG);
             float dist = toG.magnitude;
@@ -11023,6 +11081,7 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 // start segments rotated within the
                 // run so repeats never sound identical
                 screamSrc.pitch = 1f;
+                screamGainK = 1f; // v0.6.57
                 screamSrc.volume = sfxVol;
                 lbFade = -1f;
                 // v0.6.38 music already ducked above;
@@ -11365,6 +11424,7 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             if (screamSrc != null
                 && !screamSrc.isPlaying)
             {
+                screamGainK = 1f; // v0.6.57
                 screamSrc.volume = sfxVol;
                 screamSrc.pitch = 1f;
                 PlayNextScream();
@@ -11373,6 +11433,7 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             {
                 // stare death: same scream tops out
                 lbFade = -1f;
+                screamGainK = 1f; // v0.6.57
                 screamSrc.pitch = 1f;
                 screamSrc.volume = sfxVol;
             }
