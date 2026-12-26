@@ -318,7 +318,7 @@ namespace Elandrula
         // pause / settings was hardcoded in three
         // places and could drift from the package;
         // read the package version, const fallback
-        const string AppVersionFallback = "0.6.81";
+        const string AppVersionFallback = "0.6.82";
         static string AppVersion()
         {
             string v = Application.version;
@@ -12381,6 +12381,18 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             return los && dist < 0.85f;
         }
 
+        // v0.6.82: twitch amplitude ramp after
+        // she is seen (see the twitch block).
+        // Static so Smoke can assert the table.
+        static float TwitchSeenK(bool seen,
+            float seenAt, float now)
+        {
+            if (!seen) return 0f;
+            if (seenAt <= 0f) return 1f;
+            return Mathf.Clamp01(
+                (now - seenAt) / 0.12f);
+        }
+
         void UpdateLookBack(float dt)
         {
             // v0.6.26 audit: raw dt let one 0.333s
@@ -12480,19 +12492,35 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 // amplitudes unchanged.
                 // v0.6.55 wrap: 40pi is the joint
                 // period of sin(x)/sin(2.7x)/sin(x/2)
+                // v0.6.82 audit (L-G1): v0.6.51 made
+                // the phase continuous, but the
+                // amplitudes still switched binary
+                // on lbSeen -- roll snap*5->*13,
+                // lean 2->4+7|sin|, twist *5->*12
+                // and the phase rate 7->13 all in
+                // the first seen frame (median
+                // ~9.8deg combined one-frame pose
+                // snap). Ramp every amplitude and
+                // the rate over 0.12s after she is
+                // seen: a held beat, then the full
+                // v0.6.38 twitch, value-identical
+                // after the ramp. Lock-on, scream,
+                // veins and stare timing untouched.
+                float seenK = TwitchSeenK(lbSeen,
+                    lbSeenAt, Time.time);
                 lbTwPhase = Mathf.Repeat(lbTwPhase
-                    + dt * (lbSeen ? 13f : 7f),
+                    + dt * Mathf.Lerp(7f, 13f, seenK),
                     Mathf.PI * 40f);
                 float tw = lbTwPhase;
                 float snap = Mathf.Sin(tw)
                     + 0.45f * Mathf.Sin(tw * 2.7f);
-                float roll = lbSeen ? snap * 13f
-                    : snap * 5f;
-                float lean = lbSeen
-                    ? 4f + 7f * Mathf.Abs(Mathf.Sin(tw))
-                    : 2f;
+                float roll = snap
+                    * Mathf.Lerp(5f, 13f, seenK);
+                float lean = Mathf.Lerp(2f,
+                    4f + 7f * Mathf.Abs(Mathf.Sin(tw)),
+                    seenK);
                 float twist = Mathf.Sin(tw * 0.5f)
-                    * (lbSeen ? 12f : 5f);
+                    * Mathf.Lerp(5f, 12f, seenK);
                 ghostModel.localRotation =
                     Quaternion.Euler(lean,
                         ghostYawOffset + twist, roll);

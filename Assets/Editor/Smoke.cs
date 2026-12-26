@@ -507,6 +507,37 @@ namespace Elandrula.EditorTools
                 Debug.Log("[ElandrulaSmoke] losRayOk="
                     + losRayOk);
             }
+            // v0.6.82: twitch amplitudes ramp over
+            // 0.12s after she is seen (binary
+            // lbSeen switch snapped the pose a
+            // median ~9.8deg in one frame).
+            bool twitchRampOk = false;
+            try
+            {
+                var mK = typeof(Elandrula.ElandrulaGame)
+                    .GetMethod("TwitchSeenK",
+                        System.Reflection.BindingFlags
+                            .Static
+                        | System.Reflection.BindingFlags
+                            .NonPublic);
+                float k0 = (float)mK.Invoke(null,
+                    new object[] { false, -1f, 10f });
+                float k1 = (float)mK.Invoke(null,
+                    new object[] { true, 10f, 10f });
+                float k2 = (float)mK.Invoke(null,
+                    new object[] { true, 10f, 10.06f });
+                float k3 = (float)mK.Invoke(null,
+                    new object[] { true, 10f, 10.12f });
+                float k4 = (float)mK.Invoke(null,
+                    new object[] { true, -1f, 10f });
+                twitchRampOk = mK != null && k0 == 0f
+                    && k1 == 0f
+                    && Mathf.Abs(k2 - 0.5f) < 0.001f
+                    && k3 == 1f && k4 == 1f;
+                Debug.Log("[ElandrulaSmoke] "
+                    + "twitchRampOk=" + twitchRampOk);
+            }
+            catch { twitchRampOk = false; }
             bool player = GameObject.Find("Player") != null;
             bool ghost = GameObject.Find("Ghost") != null;
             bool canvas = GameObject.Find("Canvas") != null;
@@ -535,6 +566,7 @@ namespace Elandrula.EditorTools
                     && wallsMergedOk && exitLockOk
                     && cullRadOk && knobLatchOk
                     && guardedClickOk && losRayOk && tileUvOk
+                    && twitchRampOk
                     && shelfCount == 0
                     ? 0 : 2);
         }
