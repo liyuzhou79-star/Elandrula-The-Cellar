@@ -277,7 +277,7 @@ namespace Elandrula
         // pause / settings was hardcoded in three
         // places and could drift from the package;
         // read the package version, const fallback
-        const string AppVersionFallback = "0.6.75";
+        const string AppVersionFallback = "0.6.76";
         static string AppVersion()
         {
             string v = Application.version;
@@ -2542,12 +2542,20 @@ namespace Elandrula
             Box("Ceiling", new Vector3(0f, 3.1f, 0f),
                 new Vector3(138f, 0.2f, 102f), ceilMat, transform);
             atmoRends.Add(Box("ExitFloor",
-                new Vector3(0f, -0.1f, -50.05f),
-                new Vector3(5.2f, 0.2f, 6.5f), darkMat,
+                new Vector3(0f, -0.1f, -36.95f),
+                new Vector3(5.2f, 0.2f, 1.5f), darkMat,
                 transform).GetComponent<Renderer>());
+            // v0.6.76 user: no empty room behind
+            // the exit door. The black outside
+            // backdrop sat at z=-53.3, past a whole
+            // empty chamber the player could walk
+            // into (and, short of 8 books, never
+            // win from). Seal the view 1.15m past
+            // the door face: opening shows black
+            // outside, stepping through wins.
             atmoRends.Add(Box("Outside",
-                new Vector3(0f, 1.5f, -53.3f),
-                new Vector3(6.5f, 3f, 0.3f), darkMat,
+                new Vector3(0f, 1.5f, -37.7f),
+                new Vector3(5.2f, 3f, 0.3f), darkMat,
                 transform).GetComponent<Renderer>());
             // v0.6.12 audit: exit passage had no side
             // walls or ceiling past the exit door, the
@@ -2555,13 +2563,13 @@ namespace Elandrula
             // the void outside the map; seal the strip
             foreach (float sx in new[] { -2.6f, 2.6f })
                 atmoRends.Add(Box("ExitSideWall",
-                    new Vector3(sx, 1.5f, -50.05f),
-                    new Vector3(0.25f, 3f, 6.5f),
+                    new Vector3(sx, 1.5f, -36.95f),
+                    new Vector3(0.25f, 3f, 1.5f),
                     wallMat, transform)
                     .GetComponent<Renderer>());
             atmoRends.Add(Box("ExitCeiling",
-                new Vector3(0f, 3.1f, -50.05f),
-                new Vector3(5.2f, 0.2f, 6.5f), ceilMat,
+                new Vector3(0f, 3.1f, -36.95f),
+                new Vector3(5.2f, 0.2f, 1.5f), ceilMat,
                 transform).GetComponent<Renderer>());
 
             // collect room edges, merge collinear overlaps so
@@ -2717,7 +2725,9 @@ namespace Elandrula
             // 4 keys all outside the locked rooms.
             PlaceBooks();
             PlaceKeys();
-            PlaceShelves(); // v0.6.65
+            // v0.6.76 user: shelf units scrapped
+            // -- no placement, books stay on
+            // the floor in room corners
         }
 
         // v0.1.6 atmosphere: damp stain decals on real wall
@@ -5078,8 +5088,26 @@ namespace Elandrula
                             * list[i].transform
                                 .localToWorldMatrix;
                     }
+                    // v0.6.76 user device: this was
+                    // CombineMeshes(combines, true,
+                    // false) -- useMatrices=false
+                    // ignores every CombineInstance
+                    // transform, so merged walls/
+                    // lintels/frames collapsed into
+                    // unit cubes at the world origin
+                    // while their renderers were
+                    // retired and colliders kept:
+                    // rooms/corridors looked emptied
+                    // of walls yet solid to touch
+                    // (spawn: two bare walls left,
+                    // invisible lintel overhead).
+                    // Groups under 3 pieces kept
+                    // their own renderer, hence only
+                    // "many" walls vanished. True:
+                    // merged mesh carries the real
+                    // position/scale of each piece.
                     mesh.CombineMeshes(combines, true,
-                        false);
+                        true);
                 }
                 var go = new GameObject("AtmoMerged");
                 go.transform.SetParent(transform, false);
@@ -5492,45 +5520,9 @@ namespace Elandrula
         // geometry fallback exactly as before.
         readonly List<GameObject> hooks =
             new List<GameObject>();
-        readonly List<GameObject> shelves =
-            new List<GameObject>();
         bool hookLoaded;
         int lastKeyPreset;
 
-        void PlaceShelves()
-        {
-            // west3 / east3 / north7 / north8 rooms,
-            // against the wall opposite the door,
-            // clear of door swings and book corners
-            var spots = new[]
-            {
-                new Vector4(-47.775f, 22.1f, 90f, 0f),
-                new Vector4(47.775f, 22.1f, -90f, 0f),
-                new Vector4(-13.65f, 41.275f, 180f, 0f),
-                new Vector4(17.55f, 41.275f, 180f, 0f),
-            };
-            var wood = ResMat("Plank", 1f);
-            foreach (var s in spots)
-            {
-                var go = new GameObject("Shelf");
-                go.transform.SetParent(transform, false);
-                go.transform.position =
-                    new Vector3(s.x, 1.0f, s.y);
-                go.transform.rotation =
-                    Quaternion.Euler(0f, s.z, 0f);
-                var fb = Box("ShelfFallback",
-                    go.transform.position,
-                    new Vector3(1.8f, 2.0f, 0.4f),
-                    wood, go.transform);
-                fb.transform.localPosition = Vector3.zero;
-                fb.transform.localRotation =
-                    Quaternion.identity;
-                var model = new GameObject("Model");
-                model.transform.SetParent(
-                    go.transform, false);
-                shelves.Add(go);
-            }
-        }
 
         // v0.6.71 effects: GLB materials mapped
         // by glTF semantics. All nine prop models
@@ -5844,34 +5836,9 @@ namespace Elandrula
                 for (int i = 0; i < keys.Count; i++)
                     PlaceKeyAt(i, lastKeyPreset);
             }
-            // v0.6.65 bookshelves (closed generated
-            // body, front texture shows the shelves)
-            var shelfT = await LoadTemplateRaw(
-                "Shelf");
-            if (shelfT != null)
-            {
-                var scene = shelfT.transform
-                    .Find("Scene");
-                var b = BoundsOf(scene.gameObject);
-                var sc = new Vector3(
-                    1.8f / b.size.x, 2.0f / b.size.y,
-                    0.4f / b.size.z);
-                foreach (var sh in shelves)
-                {
-                    PlaceModelClone(shelfT,
-                        sh.transform.Find("Model"),
-                        sc, b.center, Vector3.zero);
-                    var fb = sh.transform
-                        .Find("ShelfFallback");
-                    if (fb != null)
-                    {
-                        // keep the collider, hide
-                        // only the fallback box visual
-                        var r = fb.GetComponent<Renderer>();
-                        if (r != null) r.enabled = false;
-                    }
-                }
-            }
+            // v0.6.76 user: shelf model removed
+            // (not loaded, not placed); books
+            // stay on the floor in room corners.
             // v0.6.65 exit double door: stone frame
             // + two leaves split from one generated
             // model, leaves ride the existing hinge
@@ -9729,7 +9696,13 @@ namespace Elandrula
             // auto-pickup (UpdatePickups), no prompt
             string label = null;
             if (nearExit)
-                label = exitDoor.target > 1f ? "关门" : "打开";
+                // v0.6.76 user: exit locked until
+                // 8 books; say so, and once open
+                // it never toggles shut again
+                label = deposited < BooksTotal
+                    ? "锁着的"
+                    : exitDoor.target > 1f
+                        ? null : "打开";
             else if (nearDoor != null && !nearExit)
                 // v0.6.68 audit: a locked door read
                 // plain "开门" -- without a key the
@@ -9748,6 +9721,45 @@ namespace Elandrula
         {
             if (state != State.Playing || paused) return;
             if (nearDoor == null) return;
+            // v0.6.76 user device: the exit door
+            // had no lock at all -- any press
+            // toggled it open/closed, so short of
+            // 8 books the player opened it press
+            // by press, walked into the empty
+            // chamber behind and could not win.
+            // Locked dead until 8 books (rattle
+            // only, like a locked room door);
+            // at 8 one press opens it for good,
+            // further presses never toggle it
+            // shut; stepping through wins.
+            if (nearDoor.exit)
+            {
+                if (deposited < BooksTotal)
+                {
+                    nearDoor.shake = 0.55f;
+                    nearDoor.knobTurn = 0.35f;
+                    PlayDoorSfx(nearDoor, lockedClip,
+                        0.85f, nearDoor.pitch);
+                    PlayDoorSfx(nearDoor, creakClip,
+                        0.35f, nearDoor.pitch * 0.85f);
+                    PlayDoorSfx(nearDoor, doorClip,
+                        0.55f, nearDoor.pitch * 0.55f);
+                    return;
+                }
+                if (nearDoor.target > 1f) return;
+                nearDoor.target = 1.75f;
+                PlayDoorSfx(nearDoor, exitClip,
+                    0.95f, nearDoor.pitch * 0.72f);
+                nearDoor.knobTurn = 0.35f;
+                PlayDoorSfx(nearDoor, flashClip,
+                    0.32f, nearDoor.pitch * 1.9f);
+                PlayDoorSfx(nearDoor, doorClip,
+                    0.75f, nearDoor.pitch);
+                PlayDoorSfx(nearDoor, creakClip,
+                    0.22f, nearDoor.pitch * 0.94f);
+                PlayDoorAir(nearDoor);
+                return;
+            }
             // v0.6.42 keys placed: locked doors need
             // a key, one key consumed per door
             if (nearDoor.locked)
@@ -9783,12 +9795,7 @@ namespace Elandrula
                 }
                 return;
             }
-            bool openingExit = nearDoor.exit
-                && nearDoor.target <= 1f;
             nearDoor.target = nearDoor.target > 1f ? 0f : 1.75f;
-            if (openingExit)
-                PlayDoorSfx(nearDoor, exitClip,
-                    0.95f, nearDoor.pitch * 0.72f);
             nearDoor.knobTurn = 0.35f;
             // v0.1.8 knob click separate from the swing
             PlayDoorSfx(nearDoor, flashClip, 0.32f,
@@ -10184,6 +10191,11 @@ namespace Elandrula
             for (int di = 0; di < doors.Count; di++)
             {
                 var d = doors[di];
+                // v0.6.76: exit stays shut until
+                // 8 books on every path, not just
+                // the interact press
+                if (d.exit && deposited < BooksTotal)
+                    d.target = 0f;
                 float prevAngle = d.angle;
                 // v0.6.26 audit: at the 0.333s dt cap
                 // SmoothDamp (maxSpeed 3.4) jumps the
@@ -11577,15 +11589,16 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             // books won the game. Escape needs the
             // full deposit; short of it the passage
             // just leads back in, no narration.
-            // v0.6.68: escape line moved with the
-            // door -- stepping 1.4m out of the big
-            // door behind spawn (world z=-36.4)
-            // wins; no south-corridor walk. Short
-            // of 8 books the little chamber beyond
-            // is a dead end to walk back from.
+            // v0.6.76 user: no empty room behind
+            // the door -- stepping through the
+            // doorway (door face z=-36.4, win at
+            // -37.0, black backdrop seals the
+            // view at -37.55) settles the run at
+            // once. Short of 8 books the door is
+            // locked dead and cannot be opened.
             if (deposited >= BooksTotal
-                && playerT.position.z < -37.8f
-                && Mathf.Abs(playerT.position.x) < 2.6f)
+                && playerT.position.z < -37.0f
+                && Mathf.Abs(playerT.position.x) < 1.3f)
                 Win();
         }
 

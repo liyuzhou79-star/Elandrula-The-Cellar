@@ -41,7 +41,8 @@ namespace Elandrula.EditorTools
                 puddles = 0, beams = 0, drains = 0,
                 hooks = 0, corners = 0, bands = 0,
                 scratches = 0, deadends = 0,
-                junctions = 0, exitLeaf2 = 0, merged = 0;
+                junctions = 0, exitLeaf2 = 0, merged = 0,
+                shelfCount = 0;
             foreach (var go in Object.FindObjectsByType<GameObject>(
                 FindObjectsSortMode.None))
             {
@@ -63,6 +64,7 @@ namespace Elandrula.EditorTools
                 // Puddle/Drain/Hook) mostly live inside
                 // AtmoMerged meshes now
                 if (go.name == "AtmoMerged") merged++;
+                if (go.name == "Shelf") shelfCount++;
             }
             var bf = GameObject.Find("BlackFade");
             float blackAlpha = bf != null
@@ -232,6 +234,94 @@ namespace Elandrula.EditorTools
             }
             Debug.Log("[ElandrulaSmoke] west1RoomOk="
                 + west1RoomOk);
+            // v0.6.76 user device: opaque merge
+            // used CombineMeshes(..., false), so
+            // merged walls collapsed to unit cubes
+            // at the origin -- invisible walls with
+            // live colliders map-wide. Merged
+            // bounds must span the map and cover
+            // the spawn north wall + exit lintel.
+            var mergedBounds = new Bounds(
+                Vector3.zero, Vector3.zero);
+            bool haveMergedBounds = false;
+            foreach (var go in
+                Object.FindObjectsByType<GameObject>(
+                    FindObjectsSortMode.None))
+            {
+                if (go.name != "AtmoMerged") continue;
+                var rd = go.GetComponent<Renderer>();
+                // opaque groups only: transparent
+                // decals merge manually (always
+                // correct) and span the map even
+                // when the opaque merge collapsed
+                if (rd == null || rd.sharedMaterial
+                    == null || rd.sharedMaterial
+                        .renderQueue >= 2900)
+                    continue;
+                if (!haveMergedBounds)
+                {
+                    mergedBounds = rd.bounds;
+                    haveMergedBounds = true;
+                }
+                else mergedBounds.Encapsulate(
+                    rd.bounds);
+            }
+            bool wallsMergedOk = haveMergedBounds
+                && mergedBounds.size.x > 60f
+                && mergedBounds.size.z > 60f
+                && mergedBounds.Contains(
+                    new Vector3(-3f, 1.5f, -28.6f))
+                && mergedBounds.Contains(
+                    new Vector3(0f, 2.5f, -36.4f));
+            Debug.Log("[ElandrulaSmoke] wallsMergedOk="
+                + wallsMergedOk + " bounds="
+                + mergedBounds.size
+                + " shelfCount=" + shelfCount);
+            // v0.6.76 user: exit door locked dead
+            // short of 8 books, one press at 8
+            // opens it and it never toggles shut.
+            bool exitLockOk = false;
+            if (game != null)
+            {
+                var rbf = System.Reflection.BindingFlags
+                    .NonPublic
+                    | System.Reflection.BindingFlags
+                        .Instance;
+                var gt = typeof(Elandrula
+                    .ElandrulaGame);
+                var exitDoor = gt.GetField("exitDoor",
+                    rbf).GetValue(game);
+                var depF = gt.GetField("deposited", rbf);
+                var nearF = gt.GetField("nearDoor", rbf);
+                var stateF = gt.GetField("state", rbf);
+                var pausedF = gt.GetField("paused", rbf);
+                var targetF = exitDoor.GetType()
+                    .GetField("target");
+                var onInteract = gt.GetMethod(
+                    "OnInteract", rbf);
+                stateF.SetValue(game, System.Enum.Parse(
+                    stateF.FieldType, "Playing"));
+                pausedF.SetValue(game, false);
+                nearF.SetValue(game, exitDoor);
+                depF.SetValue(game, 0);
+                targetF.SetValue(exitDoor, 0f);
+                onInteract.Invoke(game, null);
+                float t0 = (float)targetF.GetValue(
+                    exitDoor);
+                depF.SetValue(game, 8);
+                onInteract.Invoke(game, null);
+                float t8 = (float)targetF.GetValue(
+                    exitDoor);
+                onInteract.Invoke(game, null);
+                float t8b = (float)targetF.GetValue(
+                    exitDoor);
+                exitLockOk = t0 == 0f && t8 > 1f
+                    && t8b > 1f;
+                depF.SetValue(game, 0);
+                targetF.SetValue(exitDoor, 0f);
+            }
+            Debug.Log("[ElandrulaSmoke] exitLockOk="
+                + exitLockOk);
             bool player = GameObject.Find("Player") != null;
             bool ghost = GameObject.Find("Ghost") != null;
             bool canvas = GameObject.Find("Canvas") != null;
@@ -257,6 +347,8 @@ namespace Elandrula.EditorTools
                     && screamOk && sighOk && symOk && headOk
                     && bloodEdgeOk // v0.6.74: computed but never asserted
                     && spawnSpheresOk && west1RoomOk
+                    && wallsMergedOk && exitLockOk
+                    && shelfCount == 0
                     ? 0 : 2);
         }
     }
