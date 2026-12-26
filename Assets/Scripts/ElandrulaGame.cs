@@ -277,7 +277,7 @@ namespace Elandrula
         // pause / settings was hardcoded in three
         // places and could drift from the package;
         // read the package version, const fallback
-        const string AppVersionFallback = "0.6.53";
+        const string AppVersionFallback = "0.6.54";
         static string AppVersion()
         {
             string v = Application.version;
@@ -1650,13 +1650,12 @@ namespace Elandrula
                     stoneFrame
                         ? TrimMatAt(pos.x, pos.z)
                         : frameMat, transform);
-                if (stoneFrame)
-                {
-                    // v0.5.5 stone frame casts like the
-                    // wooden frame, so locked-door
-                    // shadow edges match other doors
-                    Destroy(post.GetComponent<Collider>());
-                }
+                // v0.6.54 audit: stone posts had
+                // their collider destroyed while
+                // protruding 9.5cm past the wall
+                // face, so the player could walk
+                // into the stone; wooden posts
+                // always kept theirs. Keep both.
             }
             if (stoneFrame)
             {
@@ -1742,7 +1741,10 @@ namespace Elandrula
                             ? new Vector3(0.32f, 2.3f, 0.52f)
                             : new Vector3(0.52f, 2.3f, 0.32f),
                         wallMat, transform);
-                    Destroy(post.GetComponent<Collider>());
+                    // v0.6.54 audit: exit stone
+                    // posts protrude 13.5cm past
+                    // the wall face; collider was
+                    // destroyed, player clipped in
                     for (int gi = 0; gi < 4; gi++)
                     {
                         float gy = 0.55f + gi * 0.42f;
@@ -2575,6 +2577,41 @@ namespace Elandrula
             // v0.6.5 sliced by section: was one
             // ~1s editor frame, intro stutter
             var rng = new System.Random(20251226);
+            // v0.6.54 audit: wall decals only
+            // checked centre distance to doors,
+            // so wide pieces crossed the door
+            // gap / frame or ran past segment
+            // ends into corners and openings,
+            // floating in air. A decal fits
+            // only if its whole width stays on
+            // the segment and clear of any door
+            // frame on the same wall line.
+            bool DecalFits(float[] sg, bool horiz,
+                float a1, float a2, float at,
+                float halfW)
+            {
+                if (at - halfW < a1 + 0.02f
+                    || at + halfW > a2 - 0.02f)
+                    return false;
+                foreach (var d in doors)
+                {
+                    if (d.horiz != horiz) continue;
+                    float line = horiz ? d.pos.z
+                        : d.pos.x;
+                    float sgLine = horiz ? sg[1]
+                        : sg[0];
+                    if (Mathf.Abs(line - sgLine)
+                        > 0.01f) continue;
+                    float dAt = horiz ? d.pos.x
+                        : d.pos.z;
+                    if (dAt < a1 || dAt > a2)
+                        continue;
+                    if (Mathf.Abs(at - dAt)
+                        < halfW + 0.72f)
+                        return false;
+                }
+                return true;
+            }
             // --- damp stains on wall faces ---
             var stainMats = new List<Material>();
             for (int i = 1; i <= 4; i++)
@@ -2654,6 +2691,8 @@ namespace Elandrula
                         + (float)rng.NextDouble() * 0.5f);
                     float y = h * 0.42f
                         + (float)rng.NextDouble() * 0.35f;
+                    if (!DecalFits(sg, horiz, a1, a2,
+                            at, w * 0.5f)) continue;
                     var mat = stainRegionMats[sreg][rng.Next(
                         stainRegionMats[sreg].Count)];
                     foreach (float side in new[] { -1f, 1f })
@@ -2791,16 +2830,21 @@ namespace Elandrula
                 float t0 = !isRoom ? 3f
                     : area < 12f ? run / 2f : 1.6f;
                 for (float t = t0; t < run - 1f
-                    && beamCount < 150; t += spacing)
+                    && beamCount < 200; t += spacing) // v0.6.54 cap was 150, map needs 180: east/south/locked rooms got no beams
                 {
                     Vector3 pos = alongX
                         ? new Vector3(r[0] + t, 2.74f,
                             (r[1] + r[3]) / 2f)
                         : new Vector3((r[0] + r[2]) / 2f,
                             2.74f, r[1] + t);
+                    // v0.6.54 audit: span+0.3 ends
+                    // floated over junction
+                    // openings (61 beam ends in
+                    // open space); flush with the
+                    // wall inner faces instead
                     Vector3 scale = alongX
-                        ? new Vector3(0.24f, 0.26f, span + 0.3f)
-                        : new Vector3(span + 0.3f, 0.26f, 0.24f);
+                        ? new Vector3(0.24f, 0.26f, span - 0.25f)
+                        : new Vector3(span - 0.25f, 0.26f, 0.24f);
                     var beam = Box("Beam", pos, scale,
                         beamMat, transform);
                     atmoRends.Add(beam
@@ -2815,18 +2859,25 @@ namespace Elandrula
                         band.name = "BeamShadow";
                         band.transform.SetParent(transform,
                             false);
+                        // v0.6.54 audit: band long
+                        // axis ran across the beam
+                        // (through side walls in
+                        // rooms) and floated 10.5cm
+                        // below the ceiling; yaw
+                        // swapped so it runs along
+                        // the beam, y贴天花底3.0
                         band.transform.position = alongX
                             ? new Vector3(r[0] + t
-                                + sd * 0.85f, 2.895f,
+                                + sd * 0.85f, 2.988f,
                                 (r[1] + r[3]) / 2f)
                             : new Vector3((r[0] + r[2]) / 2f,
-                                2.895f,
+                                2.988f,
                                 r[1] + t + sd * 0.85f);
                         band.transform.rotation =
                             Quaternion.Euler(90f,
-                                alongX ? 0f : 90f, 0f);
+                                alongX ? 90f : 0f, 0f);
                         band.transform.localScale =
-                            new Vector3(span + 0.2f, 1.5f, 1f);
+                            new Vector3(span - 0.2f, 1.5f, 1f);
                         var br = band.GetComponent<Renderer>();
                         br.sharedMaterial = beamShadowMat;
                         br.shadowCastingMode =
@@ -2897,6 +2948,8 @@ namespace Elandrula
                 if (nearDoor) continue;
                 float w = 1.3f + (float)rng.NextDouble()
                     * 0.9f;
+                if (!DecalFits(sg, horiz, a1, a2,
+                        at, w * 0.5f)) continue;
                 float y = 1.5f + (float)rng.NextDouble()
                     * 0.7f;
                 var mat = crackMats[rng.Next(
@@ -3095,7 +3148,11 @@ namespace Elandrula
                     // x,y,z, rotY, size
                     new float[] { -3.0f, 1.35f, -28.74f,
                         180f, 1.15f },
-                    new float[] { 0.52f, 1.5f, -28.74f,
+                    // v0.6.54 audit: was x0.52,
+                    // floating in the north-wall
+                    // corridor opening (no wall
+                    // x-1.3..1.3); east wall piece
+                    new float[] { 1.95f, 1.5f, -28.74f,
                         180f, 0.95f },
                     new float[] { 3.38f, 1.25f, -28.74f,
                         180f, 1.05f },
@@ -3287,6 +3344,12 @@ namespace Elandrula
                                     * 180f);
                         float ws = 1.5f + (float)rng
                             .NextDouble() * 0.9f;
+                        // v0.6.54: rotated quad
+                        // bled through walls past
+                        // the overlap; bound it
+                        ws = Mathf.Min(ws,
+                            Mathf.Min(ox2 - ox1,
+                                oz2 - oz1) - 0.3f);
                         quad.transform.localScale =
                             new Vector3(ws, ws, 1f);
                         var qr = quad.GetComponent<
@@ -3362,6 +3425,19 @@ namespace Elandrula
                                     * 180f);
                         float ws = 1.4f + (float)rng
                             .NextDouble() * 1.1f;
+                        // v0.6.54: rotated quad
+                        // (diag half 0.64ws) bled
+                        // through walls into the
+                        // next space; shrink to fit
+                        float fitW = Mathf.Min(
+                            Mathf.Min(px - r[0],
+                                r[2] - px),
+                            Mathf.Min(pz - r[1],
+                                r[3] - pz)) - 0.15f;
+                        ws = Mathf.Min(ws,
+                            fitW / 0.64f);
+                        if (ws < 0.4f)
+                        { Destroy(quad); continue; }
                         quad.transform.localScale =
                             new Vector3(ws, ws * 0.8f, 1f);
                         var qr = quad.GetComponent<Renderer>();
@@ -3385,7 +3461,7 @@ namespace Elandrula
                     float dz = (float)d[1];
                     bool dh = (bool)d[2];
                     foreach (float side in new[] { -1f, 1f })
-                    foreach (float off in new[] { -0.9f, 0.9f })
+                    foreach (float off in new[] { -1.25f, 1.25f }) // v0.6.54 was 0.9: decals crossed gap + buried in stone frame
                     {
                         if (scratchMats.Count > 0)
                         {
@@ -3534,7 +3610,7 @@ namespace Elandrula
                         quad.transform.SetParent(transform,
                             false);
                         quad.transform.position =
-                            new Vector3(px, 2.888f, pz);
+                            new Vector3(px, 2.985f, pz); // v0.6.54 was 2.888, floating 11cm under ceiling
                         quad.transform.rotation =
                             Quaternion.Euler(90f, 0f,
                                 (float)rng.NextDouble()
@@ -3542,6 +3618,20 @@ namespace Elandrula
                         float ws = 1.2f
                             + (float)rng.NextDouble()
                                 * 1.1f;
+                        // v0.6.54: keep the ring
+                        // inside this rect's
+                        // ceiling (diag half
+                        // 0.66ws), no bleed over
+                        // the wall into next room
+                        float fitC = Mathf.Min(
+                            Mathf.Min(px - r[0],
+                                r[2] - px),
+                            Mathf.Min(pz - r[1],
+                                r[3] - pz)) - 0.15f;
+                        ws = Mathf.Min(ws,
+                            fitC / 0.66f);
+                        if (ws < 0.4f)
+                        { Destroy(quad); continue; }
                         quad.transform.localScale =
                             new Vector3(ws, ws * 0.85f,
                                 1f);
@@ -3586,6 +3676,14 @@ namespace Elandrula
                     float at = (a1 + a2) / 2f
                         + ((float)rng.NextDouble() - 0.5f)
                             * (len - bl) * 0.6f;
+                    // v0.6.54 audit: dust bands
+                    // never checked doors; a 5m
+                    // band crossed the doorway
+                    // floating in front of the
+                    // closed panel bottom
+                    if (!DecalFits(sg, horiz, a1,
+                            a2, at, bl * 0.5f))
+                        continue;
                     foreach (float side in
                         new[] { -1f, 1f })
                     {
@@ -3717,6 +3815,9 @@ namespace Elandrula
                         float h = 0.9f
                             + (float)rng.NextDouble()
                                 * 0.4f;
+                        if (!DecalFits(sg, horiz,
+                                a1, a2, at,
+                                w * 0.5f)) continue;
                         var mats = wreg == 1
                             ? wetWallMatsW : wetWallMatsN;
                         var mat = mats[rng.Next(
@@ -3918,6 +4019,16 @@ namespace Elandrula
                                 * 0.9f;
                         float flip = rng.NextDouble() < 0.5
                             ? -1f : 1f;
+                        // v0.6.54: bound rotated
+                        // crack inside the rect
+                        float fitF = Mathf.Min(
+                            Mathf.Min(px - r[0],
+                                r[2] - px),
+                            Mathf.Min(pz - r[1],
+                                r[3] - pz)) - 0.15f;
+                        cs = Mathf.Min(cs,
+                            fitF / 0.66f);
+                        if (cs < 0.35f) continue;
                         FloorQuad("FloorCrack",
                             new Vector3(px, 0.024f, pz),
                             (float)rng.NextDouble() * 180f,
