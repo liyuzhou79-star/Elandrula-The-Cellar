@@ -277,7 +277,7 @@ namespace Elandrula
         // pause / settings was hardcoded in three
         // places and could drift from the package;
         // read the package version, const fallback
-        const string AppVersionFallback = "0.6.69";
+        const string AppVersionFallback = "0.6.70";
         static string AppVersion()
         {
             string v = Application.version;
@@ -364,6 +364,7 @@ namespace Elandrula
         // centred" (see lock completion below)
         float lbLockStartAng;
         int lbRepos;
+        float lbReposRetryAt; // v0.6.70
         Vector3 lbSpawnPos, lbGlideDir;
         bool ghostReady;
         Vector3 ghostBaseScale = Vector3.one;
@@ -11894,6 +11895,7 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             lbRetryUntil = 0f; lbTwPhase = 0f; // v0.6.51
             lbLocking = false; lbLockT = 0f; // v0.6.60
             lbLosLostT = 0f; lbUnseenLosT = 0f; lbRepos = 0;
+            lbReposRetryAt = 0f; // v0.6.70
             veinFadeK = 0f;
             flashSputterUntil = 0f;
             musicDuckUntil = 0f;
@@ -11945,6 +11947,7 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             lbRetryUntil = 0f;
             lbLocking = false; lbLockT = 0f; // v0.6.60
             lbLosLostT = 0f; lbUnseenLosT = 0f; lbRepos = 0;
+            lbReposRetryAt = 0f; // v0.6.70
         }
 
         void UpdateLookBack(float dt)
@@ -12238,11 +12241,30 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             {
                 lbUnseenLosT = los ? 0f
                     : lbUnseenLosT + dt;
+                // v0.6.70 audit: a failed reposition
+                // (player backed into a corner, every
+                // behind/side candidate in a wall)
+                // left the condition true, so
+                // TrySpawnPos re-ran its 10 random +
+                // 60 sweep candidates (sphere + ray
+                // each) every frame until the 14s
+                // unseen expiry -- up to ~8.5s of
+                // that at full refresh. Throttle
+                // retries to 2/s like the spawn-fail
+                // pity gate; a first attempt is
+                // still immediate.
                 if (lbRepos < 2 && lbAge > 3f
                     && (lbUnseenLosT > 2.5f
                         || dist > 6.5f)
-                    && TrySpawnPos(out Vector3 repos))
+                    && Time.time >= lbReposRetryAt)
                 {
+                    if (!TrySpawnPos(out Vector3 repos))
+                    {
+                        lbReposRetryAt =
+                            Time.time + 0.5f;
+                    }
+                    else
+                    {
                     ghostT.position = repos;
                     Vector3 toP1 = p - repos;
                     toP1.y = 0f;
@@ -12255,6 +12277,7 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                     lbUnseenLosT = 0f;
                     lbAge = Mathf.Min(lbAge, 6f);
                     return;
+                    }
                 }
             }
             if ((!lbSeen && lbAge > 14f) || dist > 11f) // v0.6.36 pity: unseen wait 7->14s
@@ -12564,7 +12587,7 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 lbTwPhase = 0f; // v0.6.51
                 lbLocking = false; lbLockT = 0f; // v0.6.60
                 lbLosLostT = 0f; lbUnseenLosT = 0f;
-                lbRepos = 0;
+                lbRepos = 0; lbReposRetryAt = 0f; // v0.6.70
                 lbSeenAt = -1f; lbScreamAt = -1f;
                 lbGlideMax = 0f; lbGlideAdv = 0f;
                 lbTiltDir = UnityEngine.Random.value < 0.5f
