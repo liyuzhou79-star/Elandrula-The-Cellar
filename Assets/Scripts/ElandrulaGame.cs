@@ -611,6 +611,47 @@ namespace Elandrula
             return 0.82f + 0.18f * Mathf.Pow(
                 0.5f + 0.5f * Mathf.Sin(phase), 2f);
         }
+        // v0.6.100 audit: the joystick knob
+        // visual lerps exponentially (16/s)
+        // toward joyVec, so after release it
+        // only approached zero and never
+        // landed, and HandleInput rewrote
+        // anchoredPosition every frame --
+        // HUD layout dirtied 144x/s standing
+        // still. Snap inside 0.0005 (knob
+        // offset under 0.03 units, invisible)
+        // and write the position on change
+        // only; follow rate/travel unchanged.
+        static Vector2 KnobVecNext(Vector2 cur,
+            Vector2 target, float dt)
+        {
+            float kk = 1f - Mathf.Exp(
+                -16f * Mathf.Max(0f, dt));
+            Vector2 next = Vector2.Lerp(
+                cur, target, kk);
+            return (next - target).sqrMagnitude
+                    < 0.0005f * 0.0005f
+                ? target : next;
+        }
+        // v0.6.100 audit: the door creak loop
+        // volume lerped exponentially toward
+        // want and never landed, and volume +
+        // pitch were written every frame even
+        // with every door still (the reverb
+        // decayTime writes had the same
+        // steady-state hole, now change-only
+        // via ValueNeedsWrite). Snap inside
+        // 0.001 (inaudible) and write on
+        // change only; curve/pitch unchanged.
+        static float CreakVolumeNext(float cur,
+            float want, float dt)
+        {
+            float next = Mathf.Lerp(cur, want,
+                1f - Mathf.Exp(
+                    -10f * Mathf.Max(0f, dt)));
+            return Mathf.Abs(next - want) < 0.001f
+                ? want : next;
+        }
         // v0.6.96 audit: half-open air sway
         // (v0.2.6) required |angle-target|<0.01
         // with angle in 0.26..1.22, but target
@@ -778,7 +819,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.99";
+        const string AppVersionFallback = "0.6.100";
         static string AppVersion()
         {
             string v = Application.version;
@@ -11224,12 +11265,19 @@ namespace Elandrula
                         out cvs, creakDoor);
                     want *= cvs;
                 }
-                doorCreakSrc.volume = Mathf.Lerp(
-                    doorCreakSrc.volume, want,
-                    1f - Mathf.Exp(-10f * dt));
-                doorCreakSrc.pitch = creakPitch
+                float creakVolNext = CreakVolumeNext(
+                    doorCreakSrc.volume, want, dt);
+                if (ValueNeedsWrite(
+                        doorCreakSrc.volume,
+                        creakVolNext))
+                    doorCreakSrc.volume = creakVolNext;
+                float creakPitchNext = creakPitch
                     * Mathf.Lerp(1.25f, 0.8f,
                         Mathf.Clamp01(creakVel / 2.2f));
+                if (ValueNeedsWrite(
+                        doorCreakSrc.pitch,
+                        creakPitchNext))
+                    doorCreakSrc.pitch = creakPitchNext;
             }
             // v0.6.62 wall-hung keys: no spin
             // v0.2.2 menu lights only in menu/intro:
@@ -11747,13 +11795,29 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 float target = SpaceDecay(playerT.position);
                 reverbDecay = Mathf.MoveTowards(reverbDecay,
                     target, dt * 0.7f);
-                stepReverb.decayTime = reverbDecay;
-                if (sfxReverb != null)
+                // v0.6.100: change-only (see
+                // CreakVolumeNext); standing still
+                // at the reached decay rewrote four
+                // filter parameters every frame
+                if (ValueNeedsWrite(
+                        stepReverb.decayTime,
+                        reverbDecay))
+                    stepReverb.decayTime = reverbDecay;
+                if (sfxReverb != null
+                    && ValueNeedsWrite(
+                        sfxReverb.decayTime,
+                        reverbDecay))
                     sfxReverb.decayTime = reverbDecay;
-                if (eventReverb != null)
+                if (eventReverb != null
+                    && ValueNeedsWrite(
+                        eventReverb.decayTime,
+                        reverbDecay * 1.25f))
                     eventReverb.decayTime =
                         reverbDecay * 1.25f;
-                if (screamReverb != null)
+                if (screamReverb != null
+                    && ValueNeedsWrite(
+                        screamReverb.decayTime,
+                        reverbDecay * 1.3f))
                     screamReverb.decayTime =
                         reverbDecay * 1.3f;
             }
@@ -12759,10 +12823,19 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 joyVec = Vector2.zero;
             // knob visual follows the smoothed value with a
             // little extra lag
-            float kk = 1f - Mathf.Exp(-16f * dt);
-            joyKnobVec = Vector2.Lerp(joyKnobVec, joyVec, kk);
-            joyKnob.rectTransform.anchoredPosition =
-                new Vector2(278f, 278f) + joyKnobVec * 58f;
+            // v0.6.100: snap + change-only write
+            // (see KnobVecNext)
+            joyKnobVec = KnobVecNext(
+                joyKnobVec, joyVec, dt);
+            if (joyKnob != null)
+            {
+                Vector2 knobPos = new Vector2(
+                    278f, 278f) + joyKnobVec * 58f;
+                if (joyKnob.rectTransform
+                        .anchoredPosition != knobPos)
+                    joyKnob.rectTransform
+                        .anchoredPosition = knobPos;
+            }
             // desktop fallback: never while any finger is down
             if (Input.touchCount > 0) mouseLook = false;
             else

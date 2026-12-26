@@ -1327,6 +1327,64 @@ namespace Elandrula.EditorTools
                 glideOk = false;
                 veinPulseOk = false;
             }
+            // v0.6.100: knob visual snaps to
+            // its target inside 0.0005 (was an
+            // asymptotic lerp + unconditional
+            // anchoredPosition write); creak
+            // volume snaps inside 0.001 and
+            // reverb/creak writes are
+            // change-only via ValueNeedsWrite
+            bool knobVecOk = false;
+            bool creakVolOk = false;
+            try
+            {
+                var gtM = typeof(Elandrula.ElandrulaGame);
+                var rbfM = System.Reflection
+                    .BindingFlags.NonPublic
+                    | System.Reflection.BindingFlags
+                        .Static;
+                var mKn = gtM.GetMethod(
+                    "KnobVecNext", rbfM);
+                var mCv = gtM.GetMethod(
+                    "CreakVolumeNext", rbfM);
+                Vector2 Kn(Vector2 c, Vector2 tg,
+                        float dt) =>
+                    mKn != null ? (Vector2)mKn.Invoke(
+                        null, new object[] { c, tg, dt })
+                        : new Vector2(-9f, -9f);
+                float Cv(float c, float w, float dt) =>
+                    mCv != null ? (float)mCv.Invoke(
+                        null, new object[] { c, w, dt })
+                        : -1f;
+                var far = Kn(Vector2.zero,
+                    new Vector2(1f, 0f), 1f / 60f);
+                knobVecOk = mKn != null
+                    && far.x > 0.2f && far.x < 0.25f
+                    && far.y == 0f
+                    && Kn(new Vector2(0.0004f, 0f),
+                        Vector2.zero, 1f / 60f)
+                        == Vector2.zero
+                    && Kn(Vector2.zero, Vector2.zero,
+                        1f / 60f) == Vector2.zero
+                    && Kn(new Vector2(0.5f, -0.5f),
+                        new Vector2(0.5f, -0.5f),
+                        1f / 60f)
+                        == new Vector2(0.5f, -0.5f);
+                creakVolOk = mCv != null
+                    && Cv(0f, 0.55f, 1f / 60f) > 0.07f
+                    && Cv(0f, 0.55f, 1f / 60f) < 0.1f
+                    && Cv(0.0009f, 0f, 1f / 60f) == 0f
+                    && Cv(0f, 0f, 1f / 60f) == 0f
+                    && Cv(0.3f, 0.3f, 1f / 60f) == 0.3f;
+                Debug.Log("[ElandrulaSmoke] "
+                    + "knobVecOk=" + knobVecOk
+                    + " creakVolOk=" + creakVolOk);
+            }
+            catch
+            {
+                knobVecOk = false;
+                creakVolOk = false;
+            }
             bool player = GameObject.Find("Player") != null;
             // v0.6.95: she is inactive in the menu
             // by design (picture menu); Find
@@ -1387,6 +1445,7 @@ namespace Elandrula.EditorTools
                     && sliderHandleOk && bootLabelOk
                     && winLineOk
                     && glideOk && veinPulseOk
+                    && knobVecOk && creakVolOk
                     && shelfCount == 0
                     ? 0 : 2);
         }
