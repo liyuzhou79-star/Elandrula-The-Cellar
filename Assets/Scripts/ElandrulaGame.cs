@@ -277,7 +277,7 @@ namespace Elandrula
         // pause / settings was hardcoded in three
         // places and could drift from the package;
         // read the package version, const fallback
-        const string AppVersionFallback = "0.6.65";
+        const string AppVersionFallback = "0.6.66";
         static string AppVersion()
         {
             string v = Application.version;
@@ -596,6 +596,14 @@ namespace Elandrula
         // on change (was ~1000 native writes per sweep)
         Vector3[] atmoPos;
         bool[] atmoOn;
+        // v0.6.66 audit: renderers hidden for good
+        // (exit geometry under the model door) that
+        // still sit in the cull list; the sweep must
+        // never write them back on. Removing them
+        // from atmoRends would misalign the frozen
+        // atmoPos/atmoOn/atmoCullR parallel arrays.
+        readonly HashSet<Renderer> noCullRends =
+            new HashSet<Renderer>();
         // v0.4.0 audit merge: per-renderer cull
         // radius (merged cells carry cell radius)
         float[] atmoCullR;
@@ -5663,9 +5671,20 @@ namespace Elandrula
                     "ExitDoorModel");
                 holder.transform.SetParent(
                     transform, false);
+                // v0.6.66 audit: the generated
+                // model's door centre sits at model
+                // x=-0.025, so unshifted clones put
+                // the opening at [-0.547,0.502] and
+                // the leaves met 0.022 off the gap
+                // centre; +0.0222 centres all three
+                // parts (leaves now also clipped at
+                // the centre plane in the model, so
+                // they meet at x=0 instead of
+                // overlapping 0.12m through each
+                // other for the first ~25 degrees)
                 holder.transform.position =
                     exitDoor.pos
-                    + new Vector3(0f, 1.3f, 0f);
+                    + new Vector3(0.0222f, 1.3f, 0f);
                 PlaceModelClone(exitFrame,
                     holder.transform, sc,
                     Vector3.zero, Vector3.zero);
@@ -5674,13 +5693,16 @@ namespace Elandrula
                     foreach (var r in lp
                         .GetComponentsInChildren
                             <Renderer>(true))
+                    {
                         r.enabled = false;
+                        noCullRends.Add(r);
+                    }
                 PlaceModelClone(exitL, exitDoor.pivot,
                     sc, Vector3.zero,
-                    new Vector3(0.55f, 1.3f, 0f));
+                    new Vector3(0.5722f, 1.3f, 0f));
                 PlaceModelClone(exitR,
                     exitDoor.pivot2, sc, Vector3.zero,
-                    new Vector3(-0.55f, 1.3f, 0f));
+                    new Vector3(-0.5278f, 1.3f, 0f));
             }
         }
 
@@ -10502,6 +10524,17 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 {
                     var r = atmoRends[i];
                     if (r == null) continue;
+                    // v0.6.66 audit: hidden exit-door
+                    // geometry (bands/studs/hinge
+                    // barrels in this list) was
+                    // resurrected by the sweep writing
+                    // enabled=true on return, floating
+                    // over the model leaves
+                    if (noCullRends.Contains(r))
+                    {
+                        if (r.enabled) r.enabled = false;
+                        continue;
+                    }
                     float dx = atmoPos[i].x - pp.x;
                     float dz = atmoPos[i].z - pp.z;
                     // v0.4.0 hysteresis: on at the
