@@ -1870,6 +1870,72 @@ namespace Elandrula.EditorTools
                     + "lockGuardOk=" + lockGuardOk);
             }
             catch { lockGuardOk = false; }
+            // v0.6.108: the door prompt excludes
+            // the candidate door itself (its own
+            // swung leaf hid the close prompt;
+            // geometry: horiz door fully open,
+            // player at (-1,-1) rel. centre, the
+            // line to centre crosses the leaf),
+            // and TouchOverButton reuses one
+            // PointerEventData (held third
+            // finger re-ran it every frame)
+            bool promptSelfOk = false;
+            bool touchPedOk = false;
+            try
+            {
+                var gtP = typeof(Elandrula.ElandrulaGame);
+                var rbfP = System.Reflection
+                    .BindingFlags.NonPublic
+                    | System.Reflection.BindingFlags
+                        .Static;
+                var mOcc = gtP.GetMethod(
+                    "DoorPromptOccluded", rbfP);
+                var mBlk = gtP.GetMethod(
+                    "DoorLineBlocked", rbfP);
+                bool PO(int occ) =>
+                    mOcc != null && (bool)mOcc.Invoke(
+                        null, new object[] { occ });
+                bool BL(Vector2 a, Vector2 b,
+                        float ang) =>
+                    mBlk != null && (bool)mBlk.Invoke(
+                        null, new object[]
+                        { a, b, Vector2.zero, true,
+                          ang, false });
+                promptSelfOk = mOcc != null
+                    && mBlk != null
+                    && !PO(0) && PO(1) && PO(2)
+                    // own leaf really does cross
+                    // the centre line from the
+                    // leaf side, fully open and
+                    // half open; from the other
+                    // side it does not
+                    && BL(Vector2.zero,
+                        new Vector2(-1f, -1f), 1.75f)
+                    && BL(Vector2.zero,
+                        new Vector2(-1f, -1f), 1.0f)
+                    && !BL(Vector2.zero,
+                        new Vector2(0.5f, -1.5f),
+                        1.75f)
+                    && !BL(Vector2.zero,
+                        new Vector2(0f, -1.5f), 0f);
+                var fPed = gtP.GetField("uiPed",
+                    System.Reflection.BindingFlags
+                        .NonPublic
+                    | System.Reflection.BindingFlags
+                        .Instance);
+                touchPedOk = fPed != null
+                    && fPed.FieldType == typeof(
+                        UnityEngine.EventSystems
+                            .PointerEventData);
+                Debug.Log("[ElandrulaSmoke] "
+                    + "promptSelfOk=" + promptSelfOk
+                    + " touchPedOk=" + touchPedOk);
+            }
+            catch
+            {
+                promptSelfOk = false;
+                touchPedOk = false;
+            }
             bool player = GameObject.Find("Player") != null;
             // v0.6.95: she is inactive in the menu
             // by design (picture menu); Find
@@ -1940,6 +2006,8 @@ namespace Elandrula.EditorTools
                     && slowPhaseOk
                     && steadyTransformOk
                     && lockGuardOk
+                    && promptSelfOk
+                    && touchPedOk
                     && shelfCount == 0
                     ? 0 : 2);
         }

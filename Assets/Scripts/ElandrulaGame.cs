@@ -1102,7 +1102,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.107";
+        const string AppVersionFallback = "0.6.108";
         static string AppVersion()
         {
             string v = Application.version;
@@ -10814,6 +10814,18 @@ namespace Elandrula
                 - (hold ? 0.15f : 0f);
         }
 
+        // v0.6.108 audit: the prompt occlusion
+        // count excludes the candidate door
+        // itself (like door sfx/creak since
+        // v0.5.3); its own swung leaf between
+        // player and door centre hid the
+        // close prompt. Wall beside the gap
+        // and other leaves still count.
+        static bool DoorPromptOccluded(int occ)
+        {
+            return occ > 0;
+        }
+
         // v0.6.92 audit: closest point on the XZ
         // segment a->b to point q (pickup sweep)
         static Vector3 SegmentClosestXZ(Vector3 a,
@@ -10865,7 +10877,9 @@ namespace Elandrula
                 // v0.2.6 never prompt through a wall or
                 // another closed door (geometry check
                 // shared with sound occlusion)
-                if (OcclusionCount(d.pos) > 0) continue;
+                if (DoorPromptOccluded(
+                        OcclusionCount(d.pos, d)))
+                    continue; // v0.6.108 own leaf
                 // v0.6.92 audit: picking purely by
                 // centre distance let a door at the
                 // edge of view (2.1m / 54deg) steal
@@ -13099,11 +13113,21 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             uiHits = new System.Collections.Generic
                 .List<UnityEngine.EventSystems
                     .RaycastResult>();
+        UnityEngine.EventSystems.PointerEventData
+            uiPed; // v0.6.108 reused, see below
         bool TouchOverButton(Touch t)
         {
             if (EventSystem.current == null) return false;
-            var ped = new UnityEngine.EventSystems
-                .PointerEventData(EventSystem.current);
+            // v0.6.108 audit: a held third finger
+            // re-ran this every frame (adoptable
+            // path), allocating a PointerEventData
+            // at 144Hz in gameplay; uiHits was
+            // already reused, reuse the event too
+            if (uiPed == null)
+                uiPed = new UnityEngine.EventSystems
+                    .PointerEventData(
+                        EventSystem.current);
+            var ped = uiPed;
             ped.position = t.position;
             uiHits.Clear();
             EventSystem.current.RaycastAll(ped, uiHits);
