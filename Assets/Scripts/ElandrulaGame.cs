@@ -179,7 +179,7 @@ namespace Elandrula
         // pause / settings was hardcoded in three
         // places and could drift from the package;
         // read the package version, const fallback
-        const string AppVersionFallback = "0.6.47";
+        const string AppVersionFallback = "0.6.48";
         static string AppVersion()
         {
             string v = Application.version;
@@ -4677,6 +4677,16 @@ namespace Elandrula
             cc.radius = 0.32f;
             cc.center = new Vector3(0f, 0.85f, 0f);
             cc.stepOffset = 0.25f;
+            // v0.6.48 audit: minMoveDistance was
+            // left at Unity's 0.001m default, so a
+            // sustained small stick tilt moved
+            // nothing at all at high refresh: at
+            // 144Hz any speed under 0.144m/s
+            // (joyVec ~0.053) steps <0.001m a frame
+            // and the whole Move is swallowed;
+            // the threshold halves at 60Hz. Zero
+            // lets slow creep work at any rate.
+            cc.minMoveDistance = 0f;
 
             var camGo = new GameObject("Camera");
             camGo.transform.SetParent(playerT, false);
@@ -8491,10 +8501,6 @@ namespace Elandrula
             for (int di = 0; di < doors.Count; di++)
             {
                 var d = doors[di];
-                // v0.2.6 knob first: panel holds while
-                // the knob turns (~0.12s), then ramps in
-                float delay = d.knobTurn > 0.23f ? 0.02f
-                    : d.knobTurn > 0.1f ? 0.55f : 1f;
                 float prevAngle = d.angle;
                 // v0.6.26 audit: at the 0.333s dt cap
                 // SmoothDamp (maxSpeed 3.4) jumps the
@@ -8510,6 +8516,20 @@ namespace Elandrula
                 float doorDt = dt / doorSteps;
                 for (int ds = 0; ds < doorSteps; ds++)
                 {
+                    // v0.2.6 knob first: panel holds
+                    // while the knob turns (~0.12s),
+                    // then ramps in. v0.6.48 audit:
+                    // delay/knobTurn were per-frame
+                    // while the swing substeps, so at
+                    // 5fps the knob phase took 0.40s
+                    // to reach full speed instead of
+                    // 0.267s; both now run per substep
+                    // (single-step frames unchanged).
+                    float delay = d.knobTurn > 0.23f
+                        ? 0.02f
+                        : d.knobTurn > 0.1f ? 0.55f : 1f;
+                    if (d.knobTurn > 0f)
+                        d.knobTurn -= doorDt;
                     float stepPrev = d.angle;
                     float proposed = Mathf.SmoothDamp(
                         d.angle, d.target, ref d.vel,
@@ -8651,7 +8671,6 @@ namespace Elandrula
                     float turn = 0f;
                     if (d.knobTurn > 0f)
                     {
-                        d.knobTurn -= dt;
                         float k = Mathf.Clamp01(
                             d.knobTurn / 0.35f);
                         turn = Mathf.Sin(k * Mathf.PI) * 55f;
@@ -9803,13 +9822,28 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
         //  - mouse look ran while fingers were down -> never.
         // Roll is never written by input (cam Euler pitch,0,0),
         // so strafing left cannot tilt the screen.
-        void ApplyLookDelta(Vector2 d, float sens)
+        void ApplyLookDelta(Vector2 d, float sens,
+            float dt)
         {
             if (float.IsNaN(d.x) || float.IsNaN(d.y)
                 || float.IsInfinity(d.x) || float.IsInfinity(d.y))
                 return;
-            d = Vector2.ClampMagnitude(d, 70f);
-            lookSmooth = Vector2.Lerp(lookSmooth, d, 0.55f);
+            // v0.6.48 audit: the 70px clamp and
+            // 0.55/frame smoothing were per-frame,
+            // so low fps capped turning at
+            // 70*fps px/s (700 at 10fps vs 4200
+            // at 60) and stretched the smoothing
+            // time constant ~14x from 144 to
+            // 10fps. Scale the clamp by dt (70px
+            // per 60fps frame, never tighter) and
+            // make smoothing exponential in dt
+            // (exactly 0.55 at 60fps, feel kept).
+            float maxDelta = 70f * Mathf.Max(1f,
+                dt * 60f);
+            d = Vector2.ClampMagnitude(d, maxDelta);
+            float lk = 1f - Mathf.Exp(-47.9f
+                * Mathf.Max(dt, 0.0001f));
+            lookSmooth = Vector2.Lerp(lookSmooth, d, lk);
             yaw = Mathf.Repeat(
                 yaw + lookSmooth.x * sens + 180f, 360f) - 180f;
             pitch = Mathf.Clamp(
@@ -9993,7 +10027,7 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                             }
                         }
                         else if (t.fingerId == lookTouchId)
-                            ApplyLookDelta(t.deltaPosition, 0.16f);
+                            ApplyLookDelta(t.deltaPosition, 0.16f, dt);
                         break;
                     case TouchPhase.Ended:
                     case TouchPhase.Canceled:
@@ -10056,7 +10090,7 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                     Vector2 d = (Vector2)Input.mousePosition
                         - mouseLast;
                     mouseLast = Input.mousePosition;
-                    ApplyLookDelta(d, 0.18f);
+                    ApplyLookDelta(d, 0.18f, dt);
                 }
             }
             if (Input.GetKeyDown(KeyCode.E)) OnInteract();
@@ -10139,7 +10173,13 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 float stride = sprint ? 2.25f : 2.0f;
                 if (stepAcc >= stride)
                 {
-                    stepAcc = 0f;
+                    // v0.6.48 audit: zeroing threw
+                    // away the overshoot, so the
+                    // real stride rounded up to a
+                    // whole frame-step (10fps sprint
+                    // 2.45m vs the nominal 2.25m,
+                    // steps ~9% sparse). Carry it.
+                    stepAcc -= stride;
                     int idx = UnityEngine.Random.Range(
                         0, stepClips.Length);
                     if (idx == lastStep)
