@@ -830,6 +830,36 @@ namespace Elandrula.EditorTools
                 veinFadeOk = false;
                 wordVisualOk = false;
             }
+            // v0.6.89: adoption verdict table --
+            // free same-side role adopts, occupied
+            // role or over a button is dead until
+            // lift (Began-path guards, v0.6.53/8)
+            bool adoptOk = false;
+            try
+            {
+                var gtB = typeof(Elandrula.ElandrulaGame);
+                var rbfB = System.Reflection
+                    .BindingFlags.NonPublic
+                    | System.Reflection.BindingFlags
+                        .Static;
+                var mA = gtB.GetMethod(
+                    "AdoptVerdict", rbfB);
+                int A(bool l, bool j, bool k,
+                    bool o) => (int)mA.Invoke(null,
+                    new object[] { l, j, k, o });
+                adoptOk = mA != null
+                    && A(true, true, true, false) == 0
+                    && A(true, true, false, false) == 0
+                    && A(true, false, true, false) == 2
+                    && A(false, true, true, false) == 1
+                    && A(false, false, true, false) == 1
+                    && A(false, true, false, false) == 2
+                    && A(true, true, true, true) == 2
+                    && A(false, true, true, true) == 2;
+                Debug.Log("[ElandrulaSmoke] "
+                    + "adoptOk=" + adoptOk);
+            }
+            catch { adoptOk = false; }
             bool player = GameObject.Find("Player") != null;
             bool ghost = GameObject.Find("Ghost") != null;
             bool canvas = GameObject.Find("Canvas") != null;
@@ -863,6 +893,7 @@ namespace Elandrula.EditorTools
                     && overlayCamOk && joyVisualOk
                     && joyRestOk && guardedDragOk
                     && veinFadeOk && wordVisualOk
+                    && adoptOk
                     && shelfCount == 0
                     ? 0 : 2);
         }

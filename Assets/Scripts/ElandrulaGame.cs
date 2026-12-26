@@ -432,6 +432,36 @@ namespace Elandrula
         {
             return playing && !opaqueOverlay;
         }
+        // v0.6.89 audit: adoption (a finger
+        // held through the PLAY fade / focus
+        // loss, v0.6.3) skipped the two
+        // guards the Began path has. Same-side
+        // role already owned: v0.6.53 made a
+        // Began finger dead until lift, but an
+        // unadopted second finger stayed
+        // unregistered and was adopted the
+        // frame the owner lifted, joyRaw
+        // jumping to wherever it rested (full
+        // deflection from a corner), or it
+        // slid across and stole look. Over a
+        // button: v0.6.8 made a Began-on-button
+        // finger dead, but adoption only
+        // deferred while overUI, so a finger
+        // held on the flash/interact/gear spot
+        // through the fade (HUD inactive at
+        // StartGameNow cleanup, never
+        // registered) became look/joy the
+        // moment it slid off the button.
+        // Verdict: 0 adopt as joystick,
+        // 1 adopt as look, 2 dead until lift.
+        static int AdoptVerdict(bool leftSide,
+            bool joyFree, bool lookFree,
+            bool overButton)
+        {
+            if (overButton) return 2;
+            if (leftSide) return joyFree ? 0 : 2;
+            return lookFree ? 1 : 2;
+        }
         // v0.6.86 audit: a joystick finger
         // that began during the PLAY fade /
         // focus loss and was adopted in game
@@ -485,7 +515,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.88";
+        const string AppVersionFallback = "0.6.89";
         static string AppVersion()
         {
             string v = Application.version;
@@ -12198,12 +12228,22 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                         if (t.fingerId != joyTouchId
                             && t.fingerId != lookTouchId
                             && !uiTouchIds.Contains(
-                                t.fingerId)
-                            && !overUI)
+                                t.fingerId))
                         {
-                            if (t.position.x
-                                    < Screen.width * 0.45f
-                                && joyTouchId < 0)
+                            // v0.6.89: occupied role
+                            // or over a button is
+                            // dead until lift, same
+                            // as the Began path
+                            int verdict = AdoptVerdict(
+                                t.position.x
+                                    < Screen.width * 0.45f,
+                                joyTouchId < 0,
+                                lookTouchId < 0,
+                                overUI);
+                            if (verdict == 2)
+                                uiTouchIds.Add(
+                                    t.fingerId);
+                            else if (verdict == 0)
                             {
                                 joyTouchId = t.fingerId;
                                 float uiScale2 =
@@ -12218,9 +12258,7 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                                 ShowJoyVisual(joyBase,
                                     joyKnob);
                             }
-                            else if (t.position.x
-                                    >= Screen.width * 0.45f
-                                && lookTouchId < 0)
+                            else if (verdict == 1)
                             {
                                 lookTouchId = t.fingerId;
                                 lookSmooth = Vector2.zero;
