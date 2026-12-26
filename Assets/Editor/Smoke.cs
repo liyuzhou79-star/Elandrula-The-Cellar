@@ -1936,6 +1936,64 @@ namespace Elandrula.EditorTools
                 promptSelfOk = false;
                 touchPedOk = false;
             }
+            // v0.6.109: sway spring tail snaps
+            // to zero (was asymptotic, beam
+            // transform rewritten every frame
+            // standing still), and the render
+            // pipeline asset is fetched only
+            // when a scale step is due
+            bool swaySettleOk = false;
+            bool renderStepOk = false;
+            try
+            {
+                var gtW = typeof(Elandrula.ElandrulaGame);
+                var rbfW = System.Reflection
+                    .BindingFlags.NonPublic
+                    | System.Reflection.BindingFlags
+                        .Static;
+                var mSettle = gtW.GetMethod(
+                    "SwaySettled", rbfW);
+                var mStep = gtW.GetMethod(
+                    "RenderScaleStep", rbfW);
+                bool SS(Vector2 s, Vector2 v) =>
+                    mSettle != null && (bool)mSettle
+                        .Invoke(null,
+                            new object[] { s, v });
+                int RS(float lo, float hi,
+                        float sc) =>
+                    mStep != null ? (int)mStep.Invoke(
+                        null, new object[]
+                            { lo, hi, sc }) : 99;
+                swaySettleOk = mSettle != null
+                    && SS(Vector2.zero, Vector2.zero)
+                    && SS(new Vector2(0.0005f, 0f),
+                        new Vector2(0f, 0.005f))
+                    // crossing zero fast / held at
+                    // a turning point never snaps
+                    && !SS(Vector2.zero,
+                        new Vector2(1f, 0f))
+                    && !SS(new Vector2(0.5f, 0f),
+                        Vector2.zero)
+                    && !SS(new Vector2(0.002f, 0f),
+                        Vector2.zero);
+                renderStepOk = mStep != null
+                    && RS(1.21f, 0f, 1f) == -1
+                    && RS(1.2f, 0f, 1f) == 0
+                    && RS(9f, 0f, 0.70f) == 0
+                    && RS(0f, 4.01f, 0.85f) == 1
+                    && RS(0f, 4f, 0.85f) == 0
+                    && RS(0f, 9f, 1f) == 0
+                    && RS(0f, 0f, 0.85f) == 0;
+                Debug.Log("[ElandrulaSmoke] "
+                    + "swaySettleOk=" + swaySettleOk
+                    + " renderStepOk="
+                    + renderStepOk);
+            }
+            catch
+            {
+                swaySettleOk = false;
+                renderStepOk = false;
+            }
             bool player = GameObject.Find("Player") != null;
             // v0.6.95: she is inactive in the menu
             // by design (picture menu); Find
@@ -2008,6 +2066,8 @@ namespace Elandrula.EditorTools
                     && lockGuardOk
                     && promptSelfOk
                     && touchPedOk
+                    && swaySettleOk
+                    && renderStepOk
                     && shelfCount == 0
                     ? 0 : 2);
         }

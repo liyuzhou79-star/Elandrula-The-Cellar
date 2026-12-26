@@ -590,6 +590,47 @@ namespace Elandrula
         {
             return cur != next;
         }
+        // v0.6.109 audit: the flashlight sway
+        // spring (42/9.5) only approaches zero
+        // asymptotically, so after a head turn
+        // flashSway kept changing by ~0.001deg
+        // forever and flashT.localRotation was
+        // rewritten (dirty + matrix recompute)
+        // every frame standing still -- the
+        // v0.6.106 steady-transform pass missed
+        // the beam transform itself, and the
+        // held torch rode the same tail. Snap
+        // sway+velocity to zero inside an
+        // invisible epsilon (future amplitude
+        // ~0.0015deg); spring/impulse/clamp/bob
+        // values unchanged.
+        static bool SwaySettled(Vector2 sway,
+            Vector2 vel)
+        {
+            return sway.sqrMagnitude
+                    < 0.001f * 0.001f
+                && vel.sqrMagnitude
+                    < 0.01f * 0.01f;
+        }
+        // v0.6.109 audit: the Playing branch
+        // fetched GraphicsSettings
+        // .currentRenderPipeline (native call
+        // + cast) every frame just to wait for
+        // a render-scale step that fires at
+        // most once per 1.2s/4s of sustained
+        // fps. Decide first, fetch only on a
+        // due step; thresholds/floor/ceiling
+        // unchanged, and a null asset still
+        // leaves the timers unreset.
+        static int RenderScaleStep(float lowFor,
+            float highFor, float scale)
+        {
+            if (lowFor > 1.2f && scale > 0.70f)
+                return -1;
+            if (highFor > 4f && scale < 1f)
+                return 1;
+            return 0;
+        }
         // v0.6.95 audit: seen admission checked
         // face-on-screen + line of sight but
         // not distance, and the dist>11 escape
@@ -1102,7 +1143,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.108";
+        const string AppVersionFallback = "0.6.109";
         static string AppVersion()
         {
             string v = Application.version;
@@ -11367,28 +11408,41 @@ namespace Elandrula
                       lowFpsFor - dt * 2f);
                   highFpsFor = Mathf.Max(0f,
                       highFpsFor - dt * 2f); }
-                var urp = GraphicsSettings.currentRenderPipeline
-                    as UniversalRenderPipelineAsset;
-                if (urp != null)
+                // v0.6.109: fetch the pipeline
+                // asset only when a step is due
+                // (see RenderScaleStep)
+                int scaleStep = RenderScaleStep(
+                    lowFpsFor, highFpsFor,
+                    renderScale);
+                if (scaleStep != 0)
                 {
-                    if (lowFpsFor > 1.2f && renderScale > 0.70f)
+                    var urp = GraphicsSettings
+                        .currentRenderPipeline
+                        as UniversalRenderPipelineAsset;
+                    if (urp != null)
                     {
-                        // v0.6.71 effects: step
-                        // down 0.05 not 0.10, the
-                        // clarity jump was visible;
-                        // 0.70 floor unchanged
-                        renderScale = Mathf.Max(0.70f,
-                            renderScale - 0.05f);
-                        urp.renderScale = renderScale;
-                        lowFpsFor = 0f;
-                    }
-                    else if (highFpsFor > 4f
-                        && renderScale < 1f)
-                    {
-                        renderScale = Mathf.Min(1f,
-                            renderScale + 0.05f);
-                        urp.renderScale = renderScale;
-                        highFpsFor = 0f;
+                        if (scaleStep < 0)
+                        {
+                            // v0.6.71 effects: step
+                            // down 0.05 not 0.10, the
+                            // clarity jump was visible;
+                            // 0.70 floor unchanged
+                            renderScale = Mathf.Max(
+                                0.70f,
+                                renderScale - 0.05f);
+                            urp.renderScale =
+                                renderScale;
+                            lowFpsFor = 0f;
+                        }
+                        else
+                        {
+                            renderScale = Mathf.Min(
+                                1f,
+                                renderScale + 0.05f);
+                            urp.renderScale =
+                                renderScale;
+                            highFpsFor = 0f;
+                        }
                     }
                 }
             }
@@ -11978,18 +12032,34 @@ namespace Elandrula
                     flashSway += flashSwayVel * swayDt;
                     flashSway = Vector2.ClampMagnitude(
                         flashSway, 2.2f);
+                    // v0.6.109: land the tail
+                    // (see SwaySettled)
+                    if (SwaySettled(flashSway,
+                            flashSwayVel))
+                    {
+                        flashSway = Vector2.zero;
+                        flashSwayVel = Vector2.zero;
+                        break;
+                    }
                 }
                 float bobK = state == State.Playing
                     && !paused && movePlanar > 0.4f
                     ? (moveSprint ? 0.55f : 0.35f) : 0f;
                 float bobPh = bobPhase; // v0.6.16 shared phase
-                flashT.localRotation = Quaternion.Euler(
+                // v0.6.109: change-only, like
+                // the held torch (v0.6.106)
+                var flashRotNext = Quaternion.Euler(
                     flashSway.y
                         + Mathf.Sin(bobPh) * bobK,
                     flashSway.x
                         + Mathf.Sin(bobPh * 0.5f) * bobK
                             * 0.7f,
                     0f);
+                if (QuatNeedsWrite(
+                        flashT.localRotation,
+                        flashRotNext))
+                    flashT.localRotation =
+                        flashRotNext;
             }
             // v0.6.3 held torch: visible only in game,
             // gentle bob + look lag, lens emissive
