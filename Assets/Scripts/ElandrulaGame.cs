@@ -773,13 +773,78 @@ namespace Elandrula
         // amplitude / sway are unchanged;
         // only a panel already against the
         // player stops turning into them.
+        // v0.6.104 audit: the contact distance
+        // missed the CharacterController
+        // skinWidth (0.08, never set explicitly):
+        // pressed against a panel the centre
+        // sits 0.44m from the panel centreline
+        // (0.32 radius + 0.08 skin + 0.04 half-
+        // thickness, the same 0.44 the swing
+        // anti-clip check uses), so the cap
+        // allowed the full 0.05 shake straight
+        // into the capsule and the next cc.Move
+        // had to depenetrate. Contact is 0.44;
+        // full shake returns at 0.495m (ordinary
+        // leaf) / 0.4675m (exit leaf).
         static float DoorOffsetCapped(float offset,
             float panelDist, bool exit)
         {
             float leafLen = exit ? 0.55f : 1.1f;
             float cap = Mathf.Max(0f,
-                (panelDist - 0.36f) / leafLen);
+                (panelDist - 0.44f) / leafLen);
             return Mathf.Clamp(offset, -cap, cap);
+        }
+        // v0.6.104 audit: fast-swipe escape read
+        // the unsigned swipe speed, so whipping
+        // back TOWARD her from the 55-85deg
+        // side band escaped on the first frame
+        // (ang still >55, speed >170) -- she
+        // vanished while the player turned to
+        // face her; the side timer accumulated
+        // the same way on a slow turn back, and
+        // the adsorption weakening fired on a
+        // toward-whip too. Signed away rate:
+        // turning toward her face counts
+        // negative, turning away positive, and
+        // on an already-centred axis either
+        // direction moves away (absolute value).
+        // Thresholds (55/75/85deg, 170deg/s,
+        // 1.2s side, 25% pull) unchanged.
+        static float AwayRate(float yawRate,
+            float pitchRate, float yawToTarget,
+            float pitchToTarget)
+        {
+            float awayYaw = Mathf.Abs(yawToTarget)
+                    < 0.5f
+                ? Mathf.Abs(yawRate)
+                : -Mathf.Sign(yawToTarget) * yawRate;
+            float awayPitch = Mathf.Abs(pitchToTarget)
+                    < 0.5f
+                ? Mathf.Abs(pitchRate)
+                : -Mathf.Sign(pitchToTarget)
+                    * pitchRate;
+            return Mathf.Max(awayYaw, awayPitch);
+        }
+        // v0.6.104: mirror of AwayRate for the
+        // side timer -- how fast the player is
+        // turning back toward her face on
+        // either offset axis (a centred axis
+        // contributes nothing). The timer
+        // holds while this beats the away rate.
+        static float TowardRate(float yawRate,
+            float pitchRate, float yawToTarget,
+            float pitchToTarget)
+        {
+            float towardYaw = Mathf.Abs(yawToTarget)
+                    < 0.5f
+                ? 0f
+                : Mathf.Sign(yawToTarget) * yawRate;
+            float towardPitch =
+                Mathf.Abs(pitchToTarget) < 0.5f
+                ? 0f
+                : Mathf.Sign(pitchToTarget)
+                    * pitchRate;
+            return Mathf.Max(towardYaw, towardPitch);
         }
         // v0.6.101 audit: occlusion treated
         // any wall crossing within 0.648m of
@@ -992,7 +1057,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.103";
+        const string AppVersionFallback = "0.6.104";
         static string AppVersion()
         {
             string v = Application.version;
@@ -1072,6 +1137,7 @@ namespace Elandrula
         float lbGapStart, lbRetryUntil, lbTwPhase;
         float lbGlideMax, lbGlideAdv;
         float lbBeatPhase; // v0.6.99 vein pulse phase
+        float lbAwaySpeed; // v0.6.104 away-only swipe
         // v0.6.60 user feedback: forced lock-on
         // phase on seen (crosshair whipped onto
         // her face before normal adsorption),
@@ -1089,7 +1155,7 @@ namespace Elandrula
         Vector3 lbSpawnPos, lbGlideDir;
         bool ghostReady;
         Vector3 ghostBaseScale = Vector3.one;
-        float lbFade = -1f, playStart, swipeSpeed, prevYaw, prevPitch; // v0.6.64 prevPitch
+        float lbFade = -1f, playStart, prevYaw, prevPitch; // v0.6.64 prevPitch
         // v0.6.57 audit: scream gain coefficient
         // (1 at start, 1-k while fading out) so
         // ApplySfxVolume can rewrite the exact
@@ -6800,6 +6866,11 @@ namespace Elandrula
             // the threshold halves at 60Hz. Zero
             // lets slow creep work at any rate.
             cc.minMoveDistance = 0f;
+            // v0.6.104: pin the default the door
+            // clearance maths now assumes
+            // (0.32 radius + 0.08 skin + 0.04
+            // panel half-thickness = 0.44 contact)
+            cc.skinWidth = 0.08f;
 
             var camGo = new GameObject("Camera");
             camGo.transform.SetParent(playerT, false);
@@ -13433,6 +13504,7 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             lbSeenAt = -1f; lbScreamAt = -1f;
             lbRetryUntil = 0f; lbTwPhase = 0f; // v0.6.51
             lbLocking = false; lbLockT = 0f; // v0.6.60
+            lbAwaySpeed = 0f; // v0.6.104
             lbLosLostT = 0f; lbUnseenLosT = 0f; lbRepos = 0;
             lbReposRetryAt = 0f; // v0.6.70
             veinFadeK = 0f;
@@ -13492,6 +13564,7 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             lbGapStart = Time.time; // v0.6.51
             lbRetryUntil = 0f;
             lbLocking = false; lbLockT = 0f; // v0.6.60
+            lbAwaySpeed = 0f; // v0.6.104
             lbLosLostT = 0f; lbUnseenLosT = 0f; lbRepos = 0;
             lbReposRetryAt = 0f; // v0.6.70
         }
@@ -13545,8 +13618,10 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 prevYaw = yaw; prevPitch = pitch;
                 return;
             }
-            float turnRate = dt > 0f
-                ? Mathf.Abs(Mathf.DeltaAngle(prevYaw, yaw)) / dt : 0f;
+            float yawRateSigned = dt > 0f
+                ? Mathf.DeltaAngle(prevYaw, yaw) / dt
+                : 0f; // v0.6.104 signed, see AwayRate
+            float turnRate = Mathf.Abs(yawRateSigned);
             // v0.6.64 audit: adsorption pulls yaw
             // and pitch and the stare angle is 3D,
             // but fast-swipe speed measured yaw
@@ -13562,11 +13637,11 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             // takes the faster of the two axes;
             // the spawn turning trigger below
             // still reads yaw turnRate only.
-            float pitchRate = dt > 0f
-                ? Mathf.Abs(pitch - prevPitch) / dt : 0f;
-            swipeSpeed = Mathf.Max(
-                Mathf.Max(turnRate, pitchRate),
-                swipeSpeed * Mathf.Exp(-6f * dt));
+            float pitchRateSigned = dt > 0f
+                ? (pitch - prevPitch) / dt : 0f;
+            // v0.6.104: the unsigned swipeSpeed
+            // decay lived here; escape/pull now
+            // read lbAwaySpeed (signed, below)
             prevYaw = yaw; prevPitch = pitch;
 
             if (!lbActive)
@@ -13689,6 +13764,36 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             bool los = !Physics.Raycast(camT.position,
                 toG.normalized, LosRayLength(dist), ~0,
                 QueryTriggerInteraction.Ignore);
+            // v0.6.104: away-only swipe speed
+            // (see AwayRate). prevYaw/prevPitch
+            // are synced after lock/adsorption,
+            // so the signed rates above are the
+            // player's own turning. Locking
+            // suspends escape, so it also holds
+            // the away speed at zero.
+            float awayNow = 0f;
+            float towardNow = 0f; // v0.6.104
+            if (lbSeen && !lbLocking)
+            {
+                float awayYawTo = Mathf.DeltaAngle(
+                    yaw, Mathf.Atan2(toG.x, toG.z)
+                        * Mathf.Rad2Deg);
+                float awayPitchTo =
+                    -Mathf.Atan2(toG.y,
+                        new Vector2(toG.x, toG.z)
+                            .magnitude)
+                        * Mathf.Rad2Deg - pitch;
+                awayNow = AwayRate(yawRateSigned,
+                    pitchRateSigned, awayYawTo,
+                    awayPitchTo);
+                towardNow = TowardRate(
+                    yawRateSigned, pitchRateSigned,
+                    awayYawTo, awayPitchTo);
+                lbAwaySpeed = Mathf.Max(awayNow,
+                    lbAwaySpeed
+                        * Mathf.Exp(-6f * dt));
+            }
+            else lbAwaySpeed = 0f;
             Vector3 vp = cam.WorldToViewportPoint(face);
             // v0.6.60 user feedback: the old +-8%
             // viewport margin counted her seen with
@@ -13720,6 +13825,7 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 }
                 veinFadeK = 1f;
                 lbBeatPhase = 0f; // v0.6.99
+                lbAwaySpeed = 0f; // v0.6.104
                 veinRoot.SetActive(true);
                 foreach (var img in veinImgs)
                     img.color = new Color(0.72f, 0.03f, 0.03f, 0.92f);
@@ -14008,7 +14114,7 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             // below (ang < 75) ran first; check
             // escape before stare/pull
             else if (lbSeen && ang > 55f
-                && swipeSpeed > 170f)
+                && lbAwaySpeed > 170f) // v0.6.104 away only
             {
                 lbFade = 0f; // fast swipe escaped
                 musicGapUntil = Time.time + 2.6f;
@@ -14033,7 +14139,7 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 // drops to 25% and the view tears away
                 float pull = Mathf.Min(170f,
                     80f + lbStare * 55f) * dt
-                    * (swipeSpeed > 170f ? 0.25f : 1f);
+                    * (lbAwaySpeed > 170f ? 0.25f : 1f); // v0.6.104
                 float over = lbSeenAt > 0f
                     ? 6f * Mathf.Exp(
                         -(Time.time - lbSeenAt) * 3.5f)
@@ -14067,7 +14173,11 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             }
             else if (lbSeen)
             {
-                lbSide += dt;
+                // v0.6.104: turning back toward
+                // her holds the side timer instead
+                // of accumulating toward escape
+                if (towardNow <= awayNow)
+                    lbSide += dt;
                 if (lbSide > 1.2f)
                 {
                     lbFade = 0f;
@@ -14254,6 +14364,7 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 lbTilt = 0f;
                 lbTwPhase = 0f; // v0.6.51
                 lbLocking = false; lbLockT = 0f; // v0.6.60
+            lbAwaySpeed = 0f; // v0.6.104
                 lbLosLostT = 0f; lbUnseenLosT = 0f;
                 lbRepos = 0; lbReposRetryAt = 0f; // v0.6.70
                 lbSeenAt = -1f; lbScreamAt = -1f;

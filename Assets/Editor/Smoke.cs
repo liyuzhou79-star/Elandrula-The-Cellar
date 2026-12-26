@@ -1453,17 +1453,19 @@ namespace Elandrula.EditorTools
                     && L(Vector2.zero,
                         new Vector2(-1f, -0.5f),
                         true, 1.75f, false);
+                // v0.6.104: contact distance
+                // includes skinWidth (0.44)
                 doorOffsetOk = mO != null
-                    && O(0.05f, 0.36f, false) == 0f
-                    && O(-0.05f, 0.30f, false) == 0f
-                    && O(0.05f, 0.44f, false) == 0.05f
+                    && O(0.05f, 0.44f, false) == 0f
+                    && O(-0.05f, 0.40f, false) == 0f
+                    && O(0.05f, 0.495f, false) == 0.05f
                     && O(-0.05f, 1f, false) == -0.05f
-                    && O(0.0105f, 0.44f, false)
+                    && O(0.0105f, 0.495f, false)
                         == 0.0105f
-                    && O(0.05f, 0.40f, false) > 0.036f
-                    && O(0.05f, 0.40f, false) < 0.037f
-                    && O(0.05f, 0.40f, true) == 0.05f
-                    && O(0.05f, 0.36f, true) == 0f;
+                    && O(0.05f, 0.48f, false) > 0.036f
+                    && O(0.05f, 0.48f, false) < 0.037f
+                    && O(0.05f, 0.4675f, true) == 0.05f
+                    && O(0.05f, 0.44f, true) == 0f;
                 Debug.Log("[ElandrulaSmoke] "
                     + "doorOcclusionOk="
                     + doorOcclusionOk
@@ -1618,6 +1620,72 @@ namespace Elandrula.EditorTools
                 joyVecOk = false;
                 loopLevelOk = false;
             }
+            // v0.6.104: fast-swipe escape is
+            // direction-aware (AwayRate): turning
+            // toward her counts negative, away
+            // positive, centred axis either way
+            // away; pitch axis likewise
+            bool awaySwipeOk = false;
+            try
+            {
+                var gtQ = typeof(Elandrula.ElandrulaGame);
+                var mA = gtQ.GetMethod("AwayRate",
+                    System.Reflection.BindingFlags
+                        .NonPublic
+                    | System.Reflection.BindingFlags
+                        .Static);
+                float A(float yr, float pr,
+                        float yt, float pt) =>
+                    mA != null ? (float)mA.Invoke(
+                        null, new object[]
+                            { yr, pr, yt, pt }) : -9f;
+                awaySwipeOk = mA != null
+                    // she is +60 yaw away, whipping
+                    // toward her (+200) is not escape
+                    && A(200f, 0f, 60f, 0f) == 0f
+                    // whipping away (-200) is
+                    && A(-200f, 0f, 60f, 0f) == 200f
+                    // mirrored side
+                    && A(-200f, 0f, -60f, 0f) == 0f
+                    && A(200f, 0f, -60f, 0f) == 200f
+                    // pitch: face below centre
+                    // (pitchToTarget +30), flicking
+                    // down toward her is not away,
+                    // flicking up away is
+                    && A(0f, 200f, 0f, 30f) == 0f
+                    && A(0f, -200f, 0f, 30f) == 200f
+                    // centred yaw, ang from pitch:
+                    // either yaw turn moves away
+                    && A(200f, 0f, 0f, 60f) == 200f
+                    && A(-200f, 0f, 0f, 60f) == 200f
+                    // slow turn back: no away rate
+                    && A(30f, 0f, 60f, 0f) == 0f
+                    // still: zero
+                    && A(0f, 0f, 60f, 30f) == 0f;
+                var mT = gtQ.GetMethod("TowardRate",
+                    System.Reflection.BindingFlags
+                        .NonPublic
+                    | System.Reflection.BindingFlags
+                        .Static);
+                float T(float yr, float pr,
+                        float yt, float pt) =>
+                    mT != null ? (float)mT.Invoke(
+                        null, new object[]
+                            { yr, pr, yt, pt }) : -9f;
+                awaySwipeOk &= mT != null
+                    // turning back toward her
+                    && T(30f, 0f, 60f, 0f) == 30f
+                    && T(0f, -45f, 0f, -30f) == 45f
+                    // turning away / centred: none
+                    && T(-30f, 0f, 60f, 0f) == 0f
+                    && T(200f, 0f, 0f, 60f) == 0f;
+                Debug.Log("[ElandrulaSmoke] "
+                    + "awaySwipeOk=" + awaySwipeOk);
+            }
+            catch
+            {
+                awaySwipeOk = false;
+            }
             bool player = GameObject.Find("Player") != null;
             // v0.6.95: she is inactive in the menu
             // by design (picture menu); Find
@@ -1682,6 +1750,7 @@ namespace Elandrula.EditorTools
                     && doorOcclusionOk && doorOffsetOk
                     && preloadOk && loopVolOk
                     && joyVecOk && loopLevelOk
+                    && awaySwipeOk
                     && shelfCount == 0
                     ? 0 : 2);
         }
