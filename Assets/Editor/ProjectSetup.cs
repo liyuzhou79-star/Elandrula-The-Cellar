@@ -33,7 +33,7 @@ namespace Elandrula.EditorTools
 
             PlayerSettings.companyName = "Tuxun";
             PlayerSettings.productName = "Elandrula: The Cellar";
-            PlayerSettings.bundleVersion = "0.6.60";
+            PlayerSettings.bundleVersion = "0.6.61";
             // v0.6.27 audit: offline single-player game, no
             // network code anywhere. submitAnalytics (HW
             // statistics) is set 0 in ProjectSettings.asset
@@ -46,11 +46,19 @@ namespace Elandrula.EditorTools
                 Color.black;
             PlayerSettings.SetApplicationIdentifier(
                 BuildTargetGroup.Android, "com.tuxun.elandrula.cellar");
-            PlayerSettings.Android.bundleVersionCode = 111;
+            PlayerSettings.Android.bundleVersionCode = 112;
             PlayerSettings.SetGraphicsAPIs(BuildTarget.Android,
                 new[] { GraphicsDeviceType.OpenGLES3 });
+            // v0.6.61 perf (36 FPS audit): mobile
+            // multithreaded rendering was explicitly
+            // off (inherited template default, no
+            // design reason on record), so culling
+            // + draw submission for 2000+ renderers
+            // ran serially on the main thread.
+            // Standard Unity GLES3 path, no visual
+            // change.
             PlayerSettings.SetMobileMTRendering(
-                BuildTargetGroup.Android, false);
+                BuildTargetGroup.Android, true);
             PlayerSettings.Android.applicationEntry =
                 AndroidApplicationEntry.Activity;
             PlayerSettings.Android.minSdkVersion =

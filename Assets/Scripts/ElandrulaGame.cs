@@ -277,7 +277,7 @@ namespace Elandrula
         // pause / settings was hardcoded in three
         // places and could drift from the package;
         // read the package version, const fallback
-        const string AppVersionFallback = "0.6.60";
+        const string AppVersionFallback = "0.6.61";
         static string AppVersion()
         {
             string v = Application.version;
@@ -331,6 +331,10 @@ namespace Elandrula
             public bool knobReturned;
             public Material gapShadowMat;
             public float gapAlpha = -1f; // v0.4.0
+            // v0.6.61 perf: last written rotations,
+            // still doors skip transform writes
+            public float lastPivotDeg = float.NaN;
+            public float lastKnobDeg = float.NaN;
         }
         readonly List<Door> doors = new List<Door>();
         readonly List<GameObject> books = new List<GameObject>();
@@ -385,9 +389,14 @@ namespace Elandrula
         // sigh (CC0) on a random 70-95s timer
         AudioClip sighClip;
         AudioSource sighSrc;
-        // v0.6.60 lock-on stinger: non-vocal string/
-        // piano scare hit (congusbongus, OpenGameArt
-        // CC0), own source, separate from her scream
+        // v0.6.61 user pick: Clatterkit "Jump scare
+        // hit" (screeching strings + heavy hit,
+        // non-vocal, CC0 1.0
+        // https://clatterkit.com/sound/jump-scare-hit),
+        // first 0.65s only, peak-normalised with a
+        // 0.1s tail fade; replaces the v0.6.60 2.8s
+        // string/piano stinger. Own source, separate
+        // from her scream (overlap allowed)
         AudioClip stingerClip;
         AudioSource stingerSrc;
         AudioSource heartSrc;
@@ -1574,8 +1583,12 @@ namespace Elandrula
                 Vector3 scale = horiz
                     ? new Vector3(len, H, T)
                     : new Vector3(T, H, len);
-                Box("Wall", pos, scale,
-                    WallMatAt(pos.x, pos.z), transform);
+                // v0.6.61 perf: walls join the merge
+                // + distance-cull list (collider is
+                // kept, see MergeAtmosphere)
+                atmoRends.Add(Box("Wall", pos, scale,
+                    WallMatAt(pos.x, pos.z), transform)
+                    .GetComponent<Renderer>());
             }
             foreach (float g in gaps)
             {
@@ -1597,8 +1610,9 @@ namespace Elandrula
                 Vector3 scale = horiz
                     ? new Vector3(GapW, 0.95f, T)
                     : new Vector3(T, 0.95f, GapW);
-                Box("Lintel", pos, scale,
-                    WallMatAt(pos.x, pos.z), transform);
+                atmoRends.Add(Box("Lintel", pos, scale,
+                    WallMatAt(pos.x, pos.z), transform)
+                    .GetComponent<Renderer>());
             }
         }
 
@@ -1688,6 +1702,8 @@ namespace Elandrula
                     stoneFrame
                         ? TrimMatAt(pos.x, pos.z)
                         : frameMat, transform);
+                atmoRends.Add(post
+                    .GetComponent<Renderer>()); // v0.6.61
                 // v0.6.54 audit: stone posts had
                 // their collider destroyed while
                 // protruding 9.5cm past the wall
@@ -1704,6 +1720,8 @@ namespace Elandrula
                         : new Vector3(0.46f, 0.2f, 1.5f),
                     TrimMatAt(pos.x, pos.z), transform);
                 Destroy(header.GetComponent<Collider>());
+                atmoRends.Add(header
+                    .GetComponent<Renderer>()); // v0.6.61
             }
             // v0.1.9 iron bands + studs on reinforced
             // doors (through-panel so both faces read)
@@ -1722,7 +1740,7 @@ namespace Elandrula
                     foreach (float by in
                         new[] { 0.35f, 1.0f, 1.65f })
                     {
-                        var band = Box("IronBand",
+                        var band = Box("DoorHWBand",
                             lp.position,
                             horiz
                                 ? new Vector3(bandW, 0.12f,
@@ -1736,6 +1754,10 @@ namespace Elandrula
                                 sgn * bandC);
                         Destroy(band
                             .GetComponent<Collider>());
+                        // v0.6.61 perf: moving leaf
+                        // hardware, distance-cull only
+                        atmoRends.Add(band
+                            .GetComponent<Renderer>());
                         foreach (float bx0 in exit
                             ? new[] { 0.1f, 0.46f }
                             : new[] { 0.14f, 0.55f, 0.96f })
@@ -1744,7 +1766,7 @@ namespace Elandrula
                             var stud = GameObject
                                 .CreatePrimitive(
                                     PrimitiveType.Sphere);
-                            stud.name = "IronStud";
+                            stud.name = "DoorHWStud";
                             stud.transform.SetParent(
                                 lp, false);
                             stud.transform.localPosition =
@@ -1761,6 +1783,8 @@ namespace Elandrula
                                 .sharedMaterial = ironMat;
                             Destroy(stud
                                 .GetComponent<Collider>());
+                            atmoRends.Add(stud
+                                .GetComponent<Renderer>());
                         }
                     }
                 }
@@ -1783,6 +1807,8 @@ namespace Elandrula
                     // posts protrude 13.5cm past
                     // the wall face; collider was
                     // destroyed, player clipped in
+                    atmoRends.Add(post
+                        .GetComponent<Renderer>()); // v0.6.61
                     for (int gi = 0; gi < 4; gi++)
                     {
                         float gy = 0.55f + gi * 0.42f;
@@ -1800,6 +1826,8 @@ namespace Elandrula
                             darkMat, transform);
                         Destroy(groove
                             .GetComponent<Collider>());
+                        atmoRends.Add(groove
+                            .GetComponent<Renderer>());
                         Vector3 gp2 = horiz
                             ? pos + new Vector3(side, gy,
                                 -0.27f)
@@ -1814,6 +1842,8 @@ namespace Elandrula
                             darkMat, transform);
                         Destroy(groove2
                             .GetComponent<Collider>());
+                        atmoRends.Add(groove2
+                            .GetComponent<Renderer>());
                     }
                 }
                 var beamTop = Box("ExitStoneBeam",
@@ -1823,6 +1853,8 @@ namespace Elandrula
                         : new Vector3(0.56f, 0.36f, 2.0f),
                     wallMat, transform);
                 Destroy(beamTop.GetComponent<Collider>());
+                atmoRends.Add(beamTop
+                    .GetComponent<Renderer>()); // v0.6.61
                 var step = Box("ExitStoneStep",
                     pos + new Vector3(0f, 0.035f, 0f),
                     horiz
@@ -1830,15 +1862,18 @@ namespace Elandrula
                         : new Vector3(0.85f, 0.07f, 1.9f),
                     floorMat, transform);
                 Destroy(step.GetComponent<Collider>());
+                atmoRends.Add(step
+                    .GetComponent<Renderer>()); // v0.6.61
             }
             // v0.1.9 door-gap shadow: dark threshold strip
             // + under-door shadow band that fades as the
             // door opens (no fake light leak: cellar dark)
-            Box("DoorThreshold",
+            atmoRends.Add(Box("DoorThreshold",
                 pos + new Vector3(0f, 0.012f, 0f),
                 horiz ? new Vector3(1.16f, 0.024f, 0.30f)
                       : new Vector3(0.30f, 0.024f, 1.16f),
-                darkMat, transform);
+                darkMat, transform)
+                .GetComponent<Renderer>()); // v0.6.61
             var gapMat = new Material(Shader.Find(
                 "Universal Render Pipeline/Lit"));
             gapMat.color = new Color(0f, 0f, 0f, 0.55f);
@@ -1856,6 +1891,10 @@ namespace Elandrula
             gapBand.GetComponent<Renderer>()
                 .shadowCastingMode = ShadowCastingMode.Off;
             Destroy(gapBand.GetComponent<Collider>());
+            // v0.6.61 perf: cull-only (unique
+            // animated material, never merged)
+            atmoRends.Add(gapBand
+                .GetComponent<Renderer>());
             var knob = GameObject.CreatePrimitive(
                 PrimitiveType.Sphere);
             knob.name = "DoorKnob";
@@ -2442,21 +2481,28 @@ namespace Elandrula
                 new Vector3(138f, 0.2f, 102f), floorMat, transform);
             Box("Ceiling", new Vector3(0f, 3.1f, 0f),
                 new Vector3(138f, 0.2f, 102f), ceilMat, transform);
-            Box("ExitFloor", new Vector3(0f, -0.1f, -50.05f),
-                new Vector3(5.2f, 0.2f, 6.5f), darkMat, transform);
-            Box("Outside", new Vector3(0f, 1.5f, -53.3f),
-                new Vector3(6.5f, 3f, 0.3f), darkMat, transform);
+            atmoRends.Add(Box("ExitFloor",
+                new Vector3(0f, -0.1f, -50.05f),
+                new Vector3(5.2f, 0.2f, 6.5f), darkMat,
+                transform).GetComponent<Renderer>());
+            atmoRends.Add(Box("Outside",
+                new Vector3(0f, 1.5f, -53.3f),
+                new Vector3(6.5f, 3f, 0.3f), darkMat,
+                transform).GetComponent<Renderer>());
             // v0.6.12 audit: exit passage had no side
             // walls or ceiling past the exit door, the
             // player could sidestep the win line into
             // the void outside the map; seal the strip
             foreach (float sx in new[] { -2.6f, 2.6f })
-                Box("ExitSideWall",
+                atmoRends.Add(Box("ExitSideWall",
                     new Vector3(sx, 1.5f, -50.05f),
                     new Vector3(0.25f, 3f, 6.5f),
-                    wallMat, transform);
-            Box("ExitCeiling", new Vector3(0f, 3.1f, -50.05f),
-                new Vector3(5.2f, 0.2f, 6.5f), ceilMat, transform);
+                    wallMat, transform)
+                    .GetComponent<Renderer>());
+            atmoRends.Add(Box("ExitCeiling",
+                new Vector3(0f, 3.1f, -50.05f),
+                new Vector3(5.2f, 0.2f, 6.5f), ceilMat,
+                transform).GetComponent<Renderer>());
 
             // collect room edges, merge collinear overlaps so
             // shared walls are built once with their door gaps
@@ -4750,12 +4796,30 @@ namespace Elandrula
                 var mf = r.GetComponent<MeshFilter>();
                 var mat = r.sharedMaterial;
                 Vector3 ls = r.transform.lossyScale;
-                bool opaque = mat != null
-                    && mat.renderQueue < 2900
-                    // v0.4.4 moving door hardware must
-                    // not bake into the static merge
+                // v0.6.61 perf (36 FPS audit): the
+                // merge only took opaque pieces, but
+                // after the v0.6.33 protrusion
+                // removal almost everything left is
+                // a transparent decal (beam shadows
+                // 360, stains 222, swing arcs 180,
+                // wet walls 142... ~1780 pieces),
+                // each kept as its own draw call:
+                // atmo 2355 -> 2165, only 248
+                // pieces merged. Transparent pieces
+                // now merge per cell + material like
+                // opaque ones: same material/queue/
+                // geometry/transforms, ZWrite was
+                // already off so no depth artefacts;
+                // same-queue overlap order follows
+                // the cell centre, invisible for
+                // dark alpha stains. Moving door
+                // hardware (v0.4.4) and the per-door
+                // animated gap shadow never merge.
+                bool mergeable = mat != null
                     && !r.gameObject.name.StartsWith(
-                        "DoorHW");
+                        "DoorHW")
+                    && r.gameObject.name
+                        != "DoorGapShadow";
                 // v0.5.7 shadow casters (beams,
                 // pilasters, corbels, corner quoins)
                 // merge again: the group key carries
@@ -4764,17 +4828,39 @@ namespace Elandrula
                 // shadowCastingMode On instead of
                 // the old blanket Off that forced
                 // v0.5.5/v0.5.6 to exclude them
+                bool trans = mat != null
+                    && mat.renderQueue >= 2900;
                 if (mf == null || mf.sharedMesh == null
-                    || !opaque
-                    || ls.x * ls.y * ls.z <= 0f)
+                    || mf.sharedMesh.subMeshCount > 1
+                    || !mergeable
+                    // negative-scale (mirrored) opaque
+                    // pieces would flip winding in
+                    // CombineMeshes; transparent ones
+                    // merge manually below with the
+                    // winding corrected per piece
+                    || (!trans
+                        && ls.x * ls.y * ls.z <= 0f))
                 { kept.Add(r); continue; }
                 Vector3 pp = r.transform.position;
                 int cx = Mathf.FloorToInt(
                     (pp.x + 52f) / 13f);
                 int cz = Mathf.FloorToInt(
                     (pp.z + 38f) / 13f);
-                string key = cx + "," + cz + ","
-                    + mat.GetInstanceID() + ","
+                // v0.6.61 smoke-measured correction:
+                // per-cell transparent groups only
+                // merged 601 of ~1780 decals (many
+                // materials, 1-2 pieces per cell per
+                // material). Transparent pieces now
+                // merge per material across the whole
+                // map (a few dozen draws, no distance
+                // cull: quad vertex cost is trivial
+                // and depth test rejects wall-hidden
+                // fragments; CPU submission was the
+                // bottleneck). Opaque keeps cells.
+                string key = (trans
+                        ? "T"
+                        : cx + "," + cz)
+                    + "," + mat.GetInstanceID() + ","
                     + (int)r.shadowCastingMode + ","
                     + (r.receiveShadows ? 1 : 0);
                 List<Renderer> list;
@@ -4782,9 +4868,11 @@ namespace Elandrula
                 {
                     list = new List<Renderer>();
                     groups[key] = list;
-                    centres[key] = new Vector3(
-                        cx * 13f - 52f + 6.5f, 1.45f,
-                        cz * 13f - 38f + 6.5f);
+                    centres[key] = trans
+                        ? new Vector3(0f, 1.45f, -6f)
+                        : new Vector3(
+                            cx * 13f - 52f + 6.5f, 1.45f,
+                            cz * 13f - 38f + 6.5f);
                 }
                 list.Add(r);
             }
@@ -4794,41 +4882,123 @@ namespace Elandrula
             foreach (var r in kept)
             {
                 result.Add(r);
-                atmoRad.Add(32f); // v0.6.33 far-view
+                // v0.6.61: 32m far-view radius plus
+                // the piece's own bounds radius, so
+                // a long wall segment culls by its
+                // whole span, not its centre
+                atmoRad.Add(32f
+                    + r.bounds.extents.magnitude);
                 atmoPosList.Add(r.transform.position);
             }
             int mergedGroups = 0, mergedPieces = 0;
             int castGroups = 0, castPieces = 0;
+            int transGroups = 0, transPieces = 0;
             foreach (var kv in groups)
             {
                 var list = kv.Value;
-                if (list.Count < 3)
+                bool transGroup = list[0].sharedMaterial
+                    .renderQueue >= 2900;
+                if (list.Count < (transGroup ? 2 : 3))
                 {
                     foreach (var r in list)
                     {
                         result.Add(r);
-                        atmoRad.Add(32f); // v0.6.33 far-view
+                        atmoRad.Add(32f
+                            + r.bounds.extents.magnitude);
                         atmoPosList.Add(
                             r.transform.position);
                     }
                     continue;
                 }
-                var combines =
-                    new CombineInstance[list.Count];
-                for (int i = 0; i < list.Count; i++)
-                {
-                    combines[i].mesh = list[i]
-                        .GetComponent<MeshFilter>()
-                        .sharedMesh;
-                    combines[i].transform =
-                        transform.worldToLocalMatrix
-                        * list[i].transform
-                            .localToWorldMatrix;
-                }
                 var mesh = new Mesh();
                 mesh.indexFormat = UnityEngine.Rendering
                     .IndexFormat.UInt32;
-                mesh.CombineMeshes(combines, true, false);
+                if (transGroup)
+                {
+                    // manual merge: mirrored pieces
+                    // (negative determinant) get their
+                    // triangle winding flipped back and
+                    // tangent handedness corrected, so
+                    // the merged decal faces exactly
+                    // as the original piece did
+                    var verts = new List<Vector3>();
+                    var norms = new List<Vector3>();
+                    var tangs = new List<Vector4>();
+                    var uvs = new List<Vector2>();
+                    var idx = new List<int>();
+                    foreach (var r in list)
+                    {
+                        var sm = r.GetComponent<MeshFilter>()
+                            .sharedMesh;
+                        Matrix4x4 m =
+                            transform.worldToLocalMatrix
+                            * r.transform.localToWorldMatrix;
+                        Matrix4x4 nm = m.inverse.transpose;
+                        float detSign =
+                            m.determinant < 0f ? -1f : 1f;
+                        int baseIdx = verts.Count;
+                        var sv = sm.vertices;
+                        var sn = sm.normals;
+                        var st = sm.tangents;
+                        var su = sm.uv;
+                        for (int i = 0; i < sv.Length; i++)
+                        {
+                            verts.Add(m.MultiplyPoint3x4(
+                                sv[i]));
+                            norms.Add(i < sn.Length
+                                ? nm.MultiplyVector(sn[i])
+                                    .normalized
+                                : Vector3.up);
+                            if (i < st.Length)
+                            {
+                                Vector3 tt = m.MultiplyVector(
+                                    new Vector3(st[i].x,
+                                        st[i].y, st[i].z))
+                                    .normalized;
+                                tangs.Add(new Vector4(tt.x,
+                                    tt.y, tt.z,
+                                    st[i].w * detSign));
+                            }
+                            else tangs.Add(
+                                new Vector4(1f, 0f, 0f, 1f));
+                            uvs.Add(i < su.Length
+                                ? su[i] : Vector2.zero);
+                        }
+                        var si = sm.triangles;
+                        for (int i = 0; i + 2 < si.Length;
+                            i += 3)
+                        {
+                            idx.Add(baseIdx + si[i]);
+                            idx.Add(baseIdx + si[detSign < 0f
+                                ? i + 2 : i + 1]);
+                            idx.Add(baseIdx + si[detSign < 0f
+                                ? i + 1 : i + 2]);
+                        }
+                    }
+                    mesh.SetVertices(verts);
+                    mesh.SetNormals(norms);
+                    mesh.SetTangents(tangs);
+                    mesh.SetUVs(0, uvs);
+                    mesh.SetTriangles(idx, 0);
+                    mesh.RecalculateBounds();
+                }
+                else
+                {
+                    var combines =
+                        new CombineInstance[list.Count];
+                    for (int i = 0; i < list.Count; i++)
+                    {
+                        combines[i].mesh = list[i]
+                            .GetComponent<MeshFilter>()
+                            .sharedMesh;
+                        combines[i].transform =
+                            transform.worldToLocalMatrix
+                            * list[i].transform
+                                .localToWorldMatrix;
+                    }
+                    mesh.CombineMeshes(combines, true,
+                        false);
+                }
                 var go = new GameObject("AtmoMerged");
                 go.transform.SetParent(transform, false);
                 var nmf = go.AddComponent<MeshFilter>();
@@ -4850,12 +5020,30 @@ namespace Elandrula
                     castPieces += list.Count;
                 }
                 result.Add(mr);
-                atmoRad.Add(32f + 9.2f); // v0.6.33
+                // transparent whole-map groups are
+                // never distance-culled (see above)
+                atmoRad.Add(transGroup
+                    ? 999f : 32f + 9.2f); // v0.6.33
                 atmoPosList.Add(centres[kv.Key]);
                 mergedGroups++;
                 mergedPieces += list.Count;
+                if (transGroup)
+                {
+                    transGroups++;
+                    transPieces += list.Count;
+                }
                 foreach (var r in list)
-                    Destroy(r.gameObject);
+                {
+                    // v0.6.61: walls/frame posts keep
+                    // their collider (movement, door
+                    // blocking, ghost line-of-sight);
+                    // only the renderer is retired
+                    // into the merged mesh
+                    if (r.GetComponent<Collider>()
+                        != null)
+                        r.enabled = false;
+                    else Destroy(r.gameObject);
+                }
             }
             atmoRends.Clear();
             atmoRends.AddRange(result);
@@ -4864,7 +5052,9 @@ namespace Elandrula
                 + " groups=" + mergedGroups
                 + " pieces=" + mergedPieces
                 + " castgroups=" + castGroups
-                + " castpieces=" + castPieces);
+                + " castpieces=" + castPieces
+                + " transgroups=" + transGroups
+                + " transpieces=" + transPieces);
         }
 
         void PlaceBooks()
@@ -6213,7 +6403,7 @@ namespace Elandrula
             // separate from the scream source)
             stingerSrc = MakeSource(0.9f * sfxVol, false);
             stingerSrc.clip = stingerClip;
-            stingerSrc.pitch = 0.9f;
+            stingerSrc.pitch = 1f; // v0.6.61 0.65s hit
             // v0.6.44 heartbeat loop, volume/pitch
             // driven by stare time in Update
             heartSrc = MakeSource(0f, true);
@@ -8924,6 +9114,31 @@ namespace Elandrula
                 rippleMats[i].color = c;
             }
         }
+        // v0.6.61 perf (36 FPS audit): the two
+        // full-screen fade images drew every frame
+        // even at alpha 0 (two full-screen
+        // transparent blends at native res for
+        // nothing). Sync Image.enabled with alpha
+        // in LateUpdate, after the fade coroutines
+        // (yield null) have written this frame's
+        // alpha, so a fade never renders a frame
+        // uncovered. Fade code/values unchanged.
+        void LateUpdate()
+        {
+            if (blackFade != null)
+            {
+                bool on = blackFade.color.a > 0.001f;
+                if (blackFade.enabled != on)
+                    blackFade.enabled = on;
+            }
+            if (whiteFade != null)
+            {
+                bool on = whiteFade.color.a > 0.001f;
+                if (whiteFade.enabled != on)
+                    whiteFade.enabled = on;
+            }
+        }
+
         void Update()
         {
             // v0.3.5: scene still building under the
@@ -9223,13 +9438,21 @@ namespace Elandrula
                         creakDoor = d;
                     }
                 }
-                d.pivot.localRotation = Quaternion.Euler(0f,
-                    (d.angle + sh) * Mathf.Rad2Deg, 0f);
-                if (d.pivot2 != null)
-                    d.pivot2.localRotation =
-                        Quaternion.Euler(0f,
-                            -(d.angle + sh)
-                                * Mathf.Rad2Deg, 0f);
+                // v0.6.61 perf: still doors (29 of
+                // them, every frame) skip the
+                // transform write + dirty propagation
+                float pivotDeg = (d.angle + sh)
+                    * Mathf.Rad2Deg;
+                if (pivotDeg != d.lastPivotDeg)
+                {
+                    d.lastPivotDeg = pivotDeg;
+                    d.pivot.localRotation =
+                        Quaternion.Euler(0f, pivotDeg, 0f);
+                    if (d.pivot2 != null)
+                        d.pivot2.localRotation =
+                            Quaternion.Euler(0f,
+                                -pivotDeg, 0f);
+                }
                 // v0.2.6 knob springs back just before
                 // the panel settles (latch re-engages)
                 if (Mathf.Abs(d.angle - d.target) > 0.25f)
@@ -9247,11 +9470,16 @@ namespace Elandrula
                             d.knobTurn / 0.35f);
                         turn = Mathf.Sin(k * Mathf.PI) * 55f;
                     }
-                    d.knob.localRotation =
-                        Quaternion.Euler(0f, 0f, turn);
-                    if (d.knob2 != null)
-                        d.knob2.localRotation =
-                            Quaternion.Euler(0f, 0f, -turn);
+                    if (turn != d.lastKnobDeg)
+                    {
+                        d.lastKnobDeg = turn;
+                        d.knob.localRotation =
+                            Quaternion.Euler(0f, 0f, turn);
+                        if (d.knob2 != null)
+                            d.knob2.localRotation =
+                                Quaternion.Euler(0f, 0f,
+                                    -turn);
+                    }
                 }
             }
             // v0.2.6 creak loop follows angular speed:
@@ -9296,11 +9524,15 @@ namespace Elandrula
             // pause keeps the same darkness as playing
             bool menuLights = state == State.Menu
                 || state == State.Intro;
-            if (menuFillLight != null)
+            // v0.6.61 perf: change-only writes
+            if (menuFillLight != null
+                && menuFillLight.enabled != menuLights)
                 menuFillLight.enabled = menuLights;
-            if (menuTopLight != null)
+            if (menuTopLight != null
+                && menuTopLight.enabled != menuLights)
                 menuTopLight.enabled = menuLights;
-            if (menuFaceLight != null)
+            if (menuFaceLight != null
+                && menuFaceLight.enabled != menuLights)
                 menuFaceLight.enabled = menuLights;
             // flashlight sputter during an encounter:
             // v0.2.2 rhythmic pulse synced with the vein/
@@ -9380,9 +9612,13 @@ namespace Elandrula
             if (Time.time < flashFlickerUntil)
                 flick = 0.82f + UnityEngine.Random.value
                     * 0.18f;
-            flash.enabled = flashEff > 0.01f && !sputter;
-            flash.intensity = 75f // v0.6.6 fixed brighter tier
+            bool flashLit = flashEff > 0.01f && !sputter;
+            if (flash.enabled != flashLit)
+                flash.enabled = flashLit;
+            float flashInt = 75f // v0.6.6 fixed brighter tier
                 * flashEff * flick * sputterK;
+            if (flash.intensity != flashInt)
+                flash.intensity = flashInt;
             // v0.5.5 dynamic shadow bias by distance
             // to the wall ahead (beamLen, already
             // smoothed): close up, small bias keeps
@@ -11220,8 +11456,12 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                     PlaySfx(thudClip, 1f); // Qvantor CC0, once
                 }
                 // v0.6.60 user: forced lock-on first
-                // (Landrina-style), stinger during
-                // the whip, normal adsorption after
+                // (Landrina-style), normal adsorption
+                // after. v0.6.61 user: the 0.65s hit
+                // plays the instant the pull starts,
+                // and again the moment the crosshair
+                // lands on her (below); it may overlap
+                // her scream.
                 lbLocking = true;
                 lbLockT = 0f;
                 lbLosLostT = 0f;
@@ -11230,7 +11470,7 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 {
                     stingerSrc.Stop();
                     stingerSrc.volume = 0.9f * sfxVol;
-                    stingerSrc.pitch = 0.9f;
+                    stingerSrc.pitch = 1f;
                     stingerSrc.Play();
                 }
                 flashSputterUntil = Time.time + 2.6f; // v0.6.38 whole seen encounter, 85% bright
@@ -11401,7 +11641,23 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                     900f * dt);
                 prevYaw = yaw;
                 if (ang < 6f || lbLockT > 0.35f)
+                {
                     lbLocking = false;
+                    // v0.6.61 user: hit again as the
+                    // crosshair lands on her (skipped
+                    // only when she was already centred
+                    // and the start hit just fired)
+                    if (lbLockT > 0.15f
+                        && stingerSrc != null
+                        && stingerClip != null)
+                    {
+                        stingerSrc.Stop();
+                        stingerSrc.volume =
+                            0.9f * sfxVol;
+                        stingerSrc.pitch = 1f;
+                        stingerSrc.Play();
+                    }
+                }
             }
             // v0.6.46 audit: fast-swipe escape
             // (moved >55deg) was unreachable at
