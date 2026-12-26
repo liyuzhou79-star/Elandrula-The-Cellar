@@ -277,7 +277,7 @@ namespace Elandrula
         // pause / settings was hardcoded in three
         // places and could drift from the package;
         // read the package version, const fallback
-        const string AppVersionFallback = "0.6.54";
+        const string AppVersionFallback = "0.6.55";
         static string AppVersion()
         {
             string v = Application.version;
@@ -594,6 +594,24 @@ namespace Elandrula
         // v0.2.1 menu audio levels + PLAY fade guard
         AudioSource ambLoopSrc, dripLoopSrc;
         bool startingGame;
+        // v0.6.55 audit: fade coroutines (PLAY /
+        // back-to-menu / restart / end) all write
+        // blackFade + playFadeK, but nothing
+        // invalidated the older one when a newer
+        // transition started (pause -> menu during
+        // the PLAY fade-in ran both at once), and
+        // ShowMenu cleared restartTransition
+        // mid-FadeToMenu, so back during the menu
+        // fade-in quit the app and PLAY fought
+        // the still-running routine. Generation
+        // token: a new transition supersedes the
+        // old routine, which then exits without
+        // touching flags it no longer owns.
+        int fadeGen;
+        // v0.6.55 audit: long-session float phase
+        // precision (see Update): accumulated and
+        // wrapped instead of Sin(Time.time * big)
+        float keyAngle, shakePhase, menuTwPhase;
         // v0.6.1 PLAY fade: menu sound bed ducks
         // with the black fade, restores on fade-in
         float playFadeK = 1f;
@@ -6513,7 +6531,7 @@ namespace Elandrula
             if (d == null || doorPool.Count == 0)
             { PlaySfx(clip, vol, pitch); return; }
             int di = doorPoolIdx % doorPool.Count;
-            doorPoolIdx++;
+            doorPoolIdx = (di + 1) % doorPool.Count; // v0.6.55 wrap
             var src = doorPool[di];
             Vector3 pos = d.pos + Vector3.up * 1.2f;
             src.transform.position = pos;
@@ -6535,7 +6553,8 @@ namespace Elandrula
                 || whooshClip == null) return;
             int ai = doorAirPoolIdx
                 % doorAirPool.Count;
-            doorAirPoolIdx++;
+            doorAirPoolIdx = (ai + 1)
+                % doorAirPool.Count; // v0.6.55 wrap
             var asrc = doorAirPool[ai];
             asrc.transform.position =
                 d.pos + Vector3.up * 1.2f;
@@ -6580,7 +6599,8 @@ namespace Elandrula
                     || doorClip == null) continue;
                 int ai = doorAirPoolIdx
                     % doorAirPool.Count;
-                doorAirPoolIdx++;
+                doorAirPoolIdx = (ai + 1)
+                    % doorAirPool.Count; // v0.6.55
                 var asrc = doorAirPool[ai];
                 asrc.transform.position = t.pos;
                 if (doorAirReverbs[ai] != null)
@@ -6665,7 +6685,8 @@ namespace Elandrula
                 if (echoPool.Count == 0) continue;
                 var es = echoPool[echoPoolIdx
                     % echoPool.Count];
-                echoPoolIdx++;
+                echoPoolIdx = (echoPoolIdx + 1)
+                    % echoPool.Count; // v0.6.55 wrap
                 es.transform.position = e.pos;
                 es.pitch = e.pitch;
                 es.PlayOneShot(e.clip, e.vol);
@@ -6754,8 +6775,16 @@ namespace Elandrula
             btn.targetGraphic = img;
             btn.onClick.AddListener(onClick);
             // v0.1.7 press feedback: word punches and settles
-            btn.onClick.AddListener(
-                () => StartCoroutine(WordPunch(rt)));
+            // v0.6.55 audit: rapid re-clicks stacked
+            // WordPunch coroutines on the same rt;
+            // the older one finishing snapped scale
+            // back to 1 mid-punch. One at a time.
+            Coroutine punch = null;
+            btn.onClick.AddListener(() =>
+            {
+                if (punch != null) StopCoroutine(punch);
+                punch = StartCoroutine(WordPunch(rt));
+            });
             var t = MakeText(go.transform, label, fontSize,
                 new Color(0.92f, 0.90f, 0.85f));
             Stretch(t.rectTransform);
@@ -6788,8 +6817,12 @@ namespace Elandrula
             // Quit/Back): hover/press brightens and
             // swells a touch, release settles, click
             // punches like the plain buttons
-            btn.onClick.AddListener(
-                () => StartCoroutine(WordPunch(rt)));
+            Coroutine punch = null; // v0.6.55 one at a time
+            btn.onClick.AddListener(() =>
+            {
+                if (punch != null) StopCoroutine(punch);
+                punch = StartCoroutine(WordPunch(rt));
+            });
             var t = MakeText(go.transform, label, fontSize,
                 new Color(0.88f, 0.10f, 0.07f));
             if (font != null) t.font = font;
@@ -7740,7 +7773,14 @@ namespace Elandrula
             echoPend.Clear();
         }
 
-        void ShowMenu()
+        // v0.6.55 audit: FadeToMenuRoutine calls
+        // this mid-transition; clearing
+        // restartTransition here unguarded the
+        // menu fade-in (back quit the app, PLAY
+        // started a second fade fighting the
+        // first). The routine clears it at its
+        // own end instead.
+        void ShowMenu(bool keepTransition = false)
         {
             if (bootLoadText != null)
                 bootLoadText.gameObject.SetActive(false);
@@ -7783,7 +7823,8 @@ namespace Elandrula
             // not up to 0.5s later
             nextCullAt = 0f;
             pauseTransition = false;
-            restartTransition = false;
+            if (!keepTransition)
+                restartTransition = false;
             // v0.3.0 audit: explicit state (Start
             // overrides to Intro right after, first run)
             state = State.Menu;
@@ -7796,21 +7837,23 @@ namespace Elandrula
         {
             // v0.2.1 PLAY fades to black, swaps to the
             // spawn point, fades back in
-            if (startingGame) return;
+            if (startingGame || restartTransition)
+                return; // v0.6.55 no PLAY mid-transition
             if (state == State.Menu && blackFade != null)
             {
                 startingGame = true;
-                StartCoroutine(StartGameFade());
+                StartCoroutine(StartGameFade(++fadeGen));
                 return;
             }
             StartGameNow();
         }
 
-        IEnumerator StartGameFade()
+        IEnumerator StartGameFade(int gen)
         {
             float t = 0f;
             while (t < 0.45f)
             {
+                if (gen != fadeGen) yield break; // v0.6.55
                 t += Time.unscaledDeltaTime;
                 float fk = Mathf.Clamp01(t / 0.45f);
                 blackFade.color = new Color(0f, 0f, 0f, fk);
@@ -7820,12 +7863,18 @@ namespace Elandrula
                 playFadeK = 1f - 0.8f * fk;
                 yield return null;
             }
+            if (gen != fadeGen) yield break; // v0.6.55
             blackFade.color = Color.black;
             playFadeK = 0.2f;
             StartGameNow();
             t = 0f;
             while (t < 0.6f)
             {
+                // v0.6.55 pause -> menu during the
+                // fade-in supersedes this routine;
+                // FadeToMenu owns blackFade/playFadeK
+                // and the startingGame flag from here
+                if (gen != fadeGen) yield break;
                 t += Time.unscaledDeltaTime;
                 float fk = Mathf.Clamp01(t / 0.6f);
                 blackFade.color = new Color(0f, 0f, 0f,
@@ -7833,6 +7882,7 @@ namespace Elandrula
                 playFadeK = 0.2f + 0.8f * fk;
                 yield return null;
             }
+            if (gen != fadeGen) yield break; // v0.6.55
             blackFade.color = new Color(0f, 0f, 0f, 0f);
             playFadeK = 1f;
             startingGame = false;
@@ -8078,14 +8128,15 @@ namespace Elandrula
         {
             if (restartTransition) return;
             restartTransition = true;
-            StartCoroutine(FadeRestartRoutine());
+            StartCoroutine(FadeRestartRoutine(++fadeGen));
         }
 
-        IEnumerator FadeRestartRoutine()
+        IEnumerator FadeRestartRoutine(int gen)
         {
             float t = 0f;
             while (t < 0.35f)
             {
+                if (gen != fadeGen) yield break; // v0.6.55
                 t += Time.unscaledDeltaTime;
                 if (blackFade != null)
                     blackFade.color = new Color(0f, 0f, 0f,
@@ -8104,14 +8155,15 @@ namespace Elandrula
         {
             if (restartTransition) return;
             restartTransition = true;
-            StartCoroutine(FadeToMenuRoutine());
+            StartCoroutine(FadeToMenuRoutine(++fadeGen));
         }
 
-        IEnumerator FadeToMenuRoutine()
+        IEnumerator FadeToMenuRoutine(int gen)
         {
             float t = 0f;
             while (t < 0.35f)
             {
+                if (gen != fadeGen) yield break; // v0.6.55
                 t += Time.unscaledDeltaTime;
                 if (blackFade != null)
                     blackFade.color = new Color(0f, 0f, 0f,
@@ -8129,10 +8181,11 @@ namespace Elandrula
             if (pauseRoot != null)
                 pauseRoot.SetActive(false);
             if (eventSrc != null) eventSrc.Stop();
-            ShowMenu();
+            ShowMenu(keepTransition: true); // v0.6.55
             t = 0f;
             while (t < 0.5f)
             {
+                if (gen != fadeGen) yield break; // v0.6.55
                 t += Time.unscaledDeltaTime;
                 float fk = Mathf.Clamp01(t / 0.5f);
                 if (blackFade != null)
@@ -8141,6 +8194,7 @@ namespace Elandrula
                 playFadeK = 0.2f + 0.8f * fk;
                 yield return null;
             }
+            if (gen != fadeGen) yield break; // v0.6.55
             if (blackFade != null)
                 blackFade.color = new Color(0f, 0f, 0f, 0f);
             playFadeK = 1f;
@@ -8721,6 +8775,23 @@ namespace Elandrula
                 FlushPrefsSave();
             HandleBackKey(); // v0.6.7
             float dt = Time.deltaTime;
+            // v0.6.55 audit: key spin / door shake /
+            // title flicker / menu-head twitch read
+            // Sin(Time.time * 55..70); after hours
+            // (menu left overnight) the float
+            // argument quantizes to visible steps.
+            // Accumulate wrapped phases instead;
+            // scaled dt freezes in pause exactly
+            // like Time.time did. 20pi keeps both
+            // sin(x) and sin(2.7x) continuous.
+            keyAngle = Mathf.Repeat(
+                keyAngle + dt * 70f, 360f);
+            shakePhase = Mathf.Repeat(
+                shakePhase + dt * 55f,
+                Mathf.PI * 2f);
+            menuTwPhase = Mathf.Repeat(
+                menuTwPhase + dt * 12f,
+                Mathf.PI * 20f);
             UpdateRipples(dt);
             UpdateEchoes(); // v0.4.2
             UpdateDoorThuds(); // v0.5.3
@@ -8753,12 +8824,25 @@ namespace Elandrula
                 // the 4s restore timer, lowered scale
                 // never came back). Decay, don't reset;
                 // thresholds/durations unchanged.
+                // v0.6.55 audit: timers were uncapped,
+                // so a long high-fps stretch banked
+                // thousands of seconds in highFpsFor;
+                // after a step-down the 2x decay took
+                // just as long to fall back under 4,
+                // and one high frame instantly undid
+                // the step-down (mirror image at the
+                // 0.70 floor with lowFpsFor). Cap at
+                // threshold + epsilon; the opposite
+                // stretch's decay then always brings
+                // the stale timer back under.
                 if (fpsNow < 45f)
-                { lowFpsFor += dt;
+                { lowFpsFor = Mathf.Min(1.21f,
+                      lowFpsFor + dt);
                   highFpsFor = Mathf.Max(0f,
                       highFpsFor - dt * 2f); }
                 else if (fpsNow > 55f)
-                { highFpsFor += dt;
+                { highFpsFor = Mathf.Min(4.01f,
+                      highFpsFor + dt);
                   lowFpsFor = Mathf.Max(0f,
                       lowFpsFor - dt * 2f); }
                 else
@@ -8913,7 +8997,7 @@ namespace Elandrula
                 if (d.shake > 0f)
                 {
                     d.shake -= dt;
-                    sh = Mathf.Sin(Time.time * 55f) * 0.05f
+                    sh = Mathf.Sin(shakePhase) * 0.05f // v0.6.55
                         * Mathf.Max(0f, d.shake / 0.55f);
                 }
                 // v0.2.6 half-open air sway: settled
@@ -9029,7 +9113,7 @@ namespace Elandrula
             foreach (var k in keys)
                 if (k != null && k.activeSelf)
                     k.transform.rotation = Quaternion.Euler(
-                        0f, Time.time * 70f, 0f);
+                        0f, keyAngle, 0f); // v0.6.55
             // v0.2.2 menu lights only in menu/intro:
             // in game they are off (no leak, saves frames);
             // pause keeps the same darkness as playing
@@ -9646,7 +9730,8 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             // (drips clearer); moving fades it back
             if (state == State.Playing && !paused
                 && movePlanar <= 0.4f)
-                stillFor += dt;
+                stillFor = Mathf.Min(10f,
+                    stillFor + dt); // v0.6.55 cap
             // v0.5.0 audit: pausing reset the
             // stillness timer while stillK stayed
             // up, so ambience dipped after unpause
@@ -10044,7 +10129,7 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 {
                     float fk = t < menuTitleFlickerUntil
                         ? 0.45f + 0.55f * Mathf.Abs(
-                            Mathf.Sin(t * 55f))
+                            Mathf.Sin(shakePhase)) // v0.6.55
                         : 1f;
                     menuTitleText.color = new Color(
                         0.72f * fk, 0.07f * fk, 0.05f * fk);
@@ -10070,7 +10155,7 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                             breath * 0.012f, 0f);
                     // v0.6.38 menu head twitches like
                     // in game, gentler: ~2Hz roll snap
-                    float mtw = t * 12f;
+                    float mtw = menuTwPhase; // v0.6.55
                     menuHeadCard.rotation = Quaternion.Euler(
                         1.5f + 1.5f * Mathf.Abs(
                             Mathf.Sin(mtw)), 180f,
@@ -10668,7 +10753,13 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             // accumulates and amplitude eases; the old
             // Sin(Time.time*freq) snapped camera y on
             // walk/sprint switch and at the 0.4 gate)
-            bobPhase += dt * (sprint ? 11f : 8.5f);
+            // v0.6.55 audit: unwrapped phase lost
+            // float precision over hours of walking
+            // (camera/torch bob quantized); 4pi is
+            // the joint period of sin(ph)/sin(ph/2)
+            bobPhase = Mathf.Repeat(bobPhase
+                + dt * (sprint ? 11f : 8.5f),
+                Mathf.PI * 4f);
             bobAmp = Mathf.MoveTowards(bobAmp,
                 planar > 0.4f ? 0.022f : 0f, dt * 0.09f);
             camT.localPosition = new Vector3(0f,
@@ -10822,7 +10913,11 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 // the jumpscare frame itself.
                 // Accumulate instead; rates and
                 // amplitudes unchanged.
-                lbTwPhase += dt * (lbSeen ? 13f : 7f);
+                // v0.6.55 wrap: 40pi is the joint
+                // period of sin(x)/sin(2.7x)/sin(x/2)
+                lbTwPhase = Mathf.Repeat(lbTwPhase
+                    + dt * (lbSeen ? 13f : 7f),
+                    Mathf.PI * 40f);
                 float tw = lbTwPhase;
                 float snap = Mathf.Sin(tw)
                     + 0.45f * Mathf.Sin(tw * 2.7f);
@@ -11203,7 +11298,8 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                     .Range(0, screamClips.Length);
             var clip = screamClips[
                 screamSegIdx % screamClips.Length];
-            screamSegIdx++;
+            screamSegIdx = (screamSegIdx + 1)
+                % screamClips.Length; // v0.6.55 wrap
             if (clip == null) return;
             screamSrc.clip = clip;
             screamSrc.time = 0f;
@@ -11250,6 +11346,7 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
 
         IEnumerator EndRoutine(bool won)
         {
+            int gen = fadeGen; // v0.6.55 superseded?
             float t = 0f;
             while (t < 1.4f)
             {
@@ -11257,8 +11354,9 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 // end fade returns to the menu; this
                 // routine must not then open the end
                 // layer over the menu
-                if (state != State.Dead
-                    && state != State.Won)
+                if (gen != fadeGen
+                    || (state != State.Dead
+                        && state != State.Won))
                     yield break;
                 t += Time.deltaTime;
                 float k = Mathf.Clamp01(t / 1.4f);
@@ -11268,6 +11366,14 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                     blackFade.color = new Color(0f, 0f, 0f, k);
                 yield return null;
             }
+            // v0.6.55 audit: boundary frame -- the
+            // loop-top check passed, then back ->
+            // menu landed before this resume; do
+            // not open the end layer over the menu
+            if (gen != fadeGen
+                || (state != State.Dead
+                    && state != State.Won))
+                yield break;
             endTitle.text = won ? "你逃出来了。" : "";
             endTitle.color = won
                 ? new Color(0.16f, 0.15f, 0.14f)
