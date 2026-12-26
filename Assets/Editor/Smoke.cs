@@ -383,6 +383,38 @@ namespace Elandrula.EditorTools
                     + " rends=" + (rends != null
                         ? rends.Count : -1));
             }
+            // v0.6.78: latch knob pulse is its own
+            // timer (was knobTurn=0.18, snapping the
+            // knob 0->55deg in one frame and slowing
+            // the panel via the swing delay). Field
+            // must exist on every door and start 0;
+            // pulse continuity is sim-checked.
+            bool knobLatchOk = false;
+            if (game != null)
+            {
+                var rbf3 = System.Reflection
+                    .BindingFlags.NonPublic
+                    | System.Reflection.BindingFlags
+                        .Instance;
+                var doorsF = typeof(Elandrula
+                    .ElandrulaGame).GetField("doors",
+                    rbf3).GetValue(game) as System
+                    .Collections.IList;
+                knobLatchOk = doorsF != null
+                    && doorsF.Count == 29;
+                if (knobLatchOk)
+                foreach (var dobj in doorsF)
+                {
+                    var lf = dobj.GetType()
+                        .GetField("knobLatch");
+                    if (lf == null
+                        || (float)lf.GetValue(dobj)
+                            != 0f)
+                    { knobLatchOk = false; break; }
+                }
+                Debug.Log("[ElandrulaSmoke] "
+                    + "knobLatchOk=" + knobLatchOk);
+            }
             bool player = GameObject.Find("Player") != null;
             bool ghost = GameObject.Find("Ghost") != null;
             bool canvas = GameObject.Find("Canvas") != null;
@@ -409,7 +441,7 @@ namespace Elandrula.EditorTools
                     && bloodEdgeOk // v0.6.74: computed but never asserted
                     && spawnSpheresOk && west1RoomOk
                     && wallsMergedOk && exitLockOk
-                    && cullRadOk
+                    && cullRadOk && knobLatchOk
                     && shelfCount == 0
                     ? 0 : 2);
         }

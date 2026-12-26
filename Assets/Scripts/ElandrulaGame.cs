@@ -277,7 +277,7 @@ namespace Elandrula
         // pause / settings was hardcoded in three
         // places and could drift from the package;
         // read the package version, const fallback
-        const string AppVersionFallback = "0.6.77";
+        const string AppVersionFallback = "0.6.78";
         static string AppVersion()
         {
             string v = Application.version;
@@ -329,6 +329,10 @@ namespace Elandrula
             // v0.2.6 half-open air sway + knob return
             public float swayNext, swayT = -1f, swayDir = 1f;
             public bool knobReturned;
+            // v0.6.78 audit: latch return pulse,
+            // separate from knobTurn so it neither
+            // snaps nor slows the panel (below)
+            public float knobLatch;
             public Material gapShadowMat;
             public float gapAlpha = -1f; // v0.4.0
             // v0.6.61 perf: last written rotations,
@@ -9240,6 +9244,7 @@ namespace Elandrula
                 rd.angle = 0f; rd.target = 0f;
                 rd.vel = 0f; rd.shake = 0f;
                 rd.knobTurn = 0f; rd.knobReturned = false;
+                rd.knobLatch = 0f; // v0.6.78
                 rd.latchPlayed = false; rd.swayT = -1f;
                 rd.locked = rd.wasLocked;
                 if (rd.pivot != null)
@@ -10409,12 +10414,23 @@ namespace Elandrula
                 }
                 // v0.2.6 knob springs back just before
                 // the panel settles (latch re-engages)
+                // v0.6.78 audit: the latch pulse reused
+                // knobTurn=0.18, and the visual reads
+                // sin(knobTurn/0.35*pi)*55, so the knob
+                // snapped 0->55deg in one frame; the
+                // same knobTurn also fed the swing
+                // delay (0.55x), slowing the panel's
+                // final approach. Separate latch timer:
+                // smooth 0->55->0 over 0.36s, panel
+                // timing untouched.
                 if (Mathf.Abs(d.angle - d.target) > 0.25f)
                     d.knobReturned = false;
                 else if (!d.knobReturned
                     && d.knobTurn <= 0f
                     && Mathf.Abs(d.vel) > 0.05f)
-                { d.knobReturned = true; d.knobTurn = 0.18f; }
+                { d.knobReturned = true;
+                  d.knobLatch = 0.36f; }
+                if (d.knobTurn > 0f) d.knobLatch = 0f;
                 if (d.knob != null)
                 {
                     float turn = 0f;
@@ -10423,6 +10439,15 @@ namespace Elandrula
                         float k = Mathf.Clamp01(
                             d.knobTurn / 0.35f);
                         turn = Mathf.Sin(k * Mathf.PI) * 55f;
+                    }
+                    if (d.knobLatch > 0f)
+                    {
+                        float lk = 1f - Mathf.Clamp01(
+                            d.knobLatch / 0.36f);
+                        turn = Mathf.Max(turn,
+                            Mathf.Sin(lk * Mathf.PI)
+                            * 55f);
+                        d.knobLatch -= dt;
                     }
                     if (turn != d.lastKnobDeg)
                     {
@@ -10688,7 +10713,16 @@ namespace Elandrula
                             creakWoodClip, 0.05f);
                     }
                     flashSwayVel.x -= dYaw * 1.9f;
-                    flashSwayVel.y += dPitch * 1.9f;
+                    // v0.6.78 audit: pitch sway led the
+                    // head instead of lagging it. Yaw
+                    // pushes the cone the other way
+                    // (above), but pitch added: looking
+                    // down (pitch+, cam Euler x+) drove
+                    // sway.y+, and flashT rotation x+
+                    // tilts the beam further down --
+                    // same direction, double-speed dip
+                    // then spring back. Lag both axes.
+                    flashSwayVel.y -= dPitch * 1.9f;
                 }
                 // v0.6.26 audit: explicit-Euler spring
                 // (42/9.5) is numerically unstable at
