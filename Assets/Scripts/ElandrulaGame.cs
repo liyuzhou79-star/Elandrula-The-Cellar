@@ -277,7 +277,7 @@ namespace Elandrula
         // pause / settings was hardcoded in three
         // places and could drift from the package;
         // read the package version, const fallback
-        const string AppVersionFallback = "0.6.58";
+        const string AppVersionFallback = "0.6.59";
         static string AppVersion()
         {
             string v = Application.version;
@@ -2082,7 +2082,17 @@ namespace Elandrula
         {
             new float[] { -4, -28, 4, -22 },
             new float[] { -4, -36, 4, -30 },
-            new float[] { -1, -30, 1, -28 },
+            // v0.6.59 audit: this spawn->exit
+            // connector only abutted both rooms
+            // ({-1,-30,1,-28}); the wall cut only
+            // opens segments another rect crosses,
+            // so both interfaces built as solid
+            // walls and the exit room was sealed --
+            // the game could never be won. Overlap
+            // 0.5 into each room like every other
+            // connector, the cut then opens the
+            // 2.6m passage at both ends.
+            new float[] { -1, -30.5f, 1, -27.5f },
             new float[] { -15, -26, -3, -24 },
             new float[] { -15, -26, -13, -13 },
             new float[] { -25, -15, -13, -13 },
