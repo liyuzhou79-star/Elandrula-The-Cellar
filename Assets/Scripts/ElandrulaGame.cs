@@ -179,7 +179,7 @@ namespace Elandrula
         // pause / settings was hardcoded in three
         // places and could drift from the package;
         // read the package version, const fallback
-        const string AppVersionFallback = "0.6.45";
+        const string AppVersionFallback = "0.6.46";
         static string AppVersion()
         {
             string v = Application.version;
@@ -5972,6 +5972,20 @@ namespace Elandrula
             if (doorCreakSrc != null)
                 doorCreakSrc.volume = Mathf.Min(
                     doorCreakSrc.volume, 0.55f * sfxVol);
+            // v0.6.46 audit: same cap for the
+            // encounter loops/scream, whose volumes
+            // are written in Update; lowering the
+            // slider in pause left the old level
+            // tailing after resume (breath ~2s)
+            if (breathSrc != null)
+                breathSrc.volume = Mathf.Min(
+                    breathSrc.volume, 0.52f * sfxVol);
+            if (heartSrc != null)
+                heartSrc.volume = Mathf.Min(
+                    heartSrc.volume, 0.9f * sfxVol);
+            if (screamSrc != null)
+                screamSrc.volume = Mathf.Min(
+                    screamSrc.volume, sfxVol);
             EnforceAudioGate();
         }
 
@@ -7856,6 +7870,13 @@ namespace Elandrula
             {
                 screamSrc, stepSrc, sfxSrc, doorCreakSrc,
                 omenSrc, eventSrc, bodySrc,
+                // v0.6.46 audit: heartbeat (v0.6.44),
+                // breath loop and child sigh were
+                // missing here, so they sounded
+                // through the pause panel while
+                // their volumes decayed (breath up
+                // to ~2s, sigh in full)
+                heartSrc, breathSrc, sighSrc,
             };
             foreach (var src in evSrcs)
             {
@@ -8644,10 +8665,16 @@ namespace Elandrula
             float sputterK = 1f;
             if (Time.time < flashSputterUntil)
             {
-                float cyc = (Time.time % 0.45f) / 0.45f;
+                // v0.6.46 audit: phase anchored to
+                // the seen moment; absolute Time.time
+                // put the reveal frame itself in the
+                // dark dip 15% of encounters
+                float sputterT = lbSeen && lbSeenAt > 0f
+                    ? Time.time - lbSeenAt : Time.time;
+                float cyc = (sputterT % 0.45f) / 0.45f;
                 if (cyc > 0.85f)
                     sputterK = 0.30f + 0.15f * Mathf.Abs(
-                        Mathf.Sin(Time.time * 31f));
+                        Mathf.Sin(sputterT * 31f));
             }
             bool sputter = false;
             // v0.1.7: switch fades in/out (~0.12s) instead
@@ -9049,13 +9076,22 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                         + pantK * 0.14f
                         + (lbActive && lbSeen ? 0.20f : 0f))
                         * sfxVol : 0f;
-                breathSrc.volume = Mathf.MoveTowards(
-                        breathSrc.volume, bv,
-                        Time.unscaledDeltaTime
-                            * (pantK > 0.05f ? 0.9f : 0.25f));
-                breathSrc.pitch = 0.92f + exertion * 0.28f
-                    + pantK * 0.22f
-                    + (lbActive && lbSeen ? 0.18f : 0f);
+                // v0.6.46 audit: paused sources are
+                // frozen (SetEventSourcesPaused);
+                // do not decay their volume/pitch
+                // behind the panel either, or breath
+                // needs ~2s to climb back on resume
+                if (!paused)
+                {
+                    breathSrc.volume = Mathf.MoveTowards(
+                            breathSrc.volume, bv,
+                            Time.unscaledDeltaTime
+                                * (pantK > 0.05f ? 0.9f : 0.25f));
+                    breathSrc.pitch = 0.92f
+                        + exertion * 0.28f
+                        + pantK * 0.22f
+                        + (lbActive && lbSeen ? 0.18f : 0f);
+                }
                 // v0.6.44 heartbeat: only while she is
                 // seen, faster/louder the longer stared
                 if (heartSrc != null)
@@ -9066,10 +9102,16 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                     float hv = (lbActive && lbSeen
                         && state == State.Playing && !paused)
                         ? (0.35f + hk * 0.55f) * sfxVol : 0f;
-                    heartSrc.volume = Mathf.MoveTowards(
-                        heartSrc.volume, hv,
-                        Time.unscaledDeltaTime * 1.6f);
-                    heartSrc.pitch = 0.85f + hk * 0.85f;
+                    if (!paused)
+                    {
+                        heartSrc.volume =
+                            Mathf.MoveTowards(
+                                heartSrc.volume, hv,
+                                Time.unscaledDeltaTime
+                                    * 1.6f);
+                        heartSrc.pitch =
+                            0.85f + hk * 0.85f;
+                    }
                 }
             }
             // v0.5.8 cold breath mist: one faint puff
@@ -10219,6 +10261,14 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             else if (veinRoot != null)
                 veinRoot.SetActive(false);
             lbSeenAt = -1f; lbScreamAt = -1f;
+            // v0.6.46 audit: sputter runs for the
+            // seen encounter only; escape left it
+            // dipping the lamp for up to ~2s after
+            // she was gone (ghost-off path cleared
+            // it since v0.3.0, escape did not).
+            // Die() does not come through here, so
+            // the death fade keeps its sputter.
+            flashSputterUntil = 0f;
             if (ghostT != null) ghostT.gameObject.SetActive(false);
             // step-wise: each deposited book shortens the
             // gap (8 books: down to ~0.35x at the end)
@@ -10414,7 +10464,19 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 Die();
                 return;
             }
-            if (lbSeen && los && ang < 75f)
+            // v0.6.46 audit: fast-swipe escape
+            // (moved >55deg) was unreachable at
+            // 55-75deg because the stare branch
+            // below (ang < 75) ran first; check
+            // escape before stare/pull
+            if (lbSeen && ang > 55f
+                && swipeSpeed > 170f)
+            {
+                lbFade = 0f; // fast swipe escaped
+                musicGapUntil = Time.time + 2.6f;
+                EndEncounter();
+            }
+            else if (lbSeen && los && ang < 75f)
             {
                 lbStare += dt * (ang < 35f ? 1f : 0.45f);
                 lbSide = 0f;
@@ -10447,10 +10509,18 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                     * Mathf.Rad2Deg;
                 pitch = Mathf.MoveTowards(pitch,
                     Mathf.Clamp(targetPitch, -60f, 60f), pull * 0.85f);
+                // v0.6.46 audit: prevYaw was recorded
+                // before this pull, so next frame's
+                // turnRate subtracted the adsorption
+                // itself; a sustained 200deg/s swipe
+                // measured ~158 net, swipeSpeed fell
+                // under 170 and full pull dragged the
+                // player back to stare death. Measure
+                // player input only.
+                prevYaw = yaw;
                 if (lbStare >= 2.2f) Die();
             }
-            else if (lbSeen && ang > 55f
-                && (swipeSpeed > 170f || ang > 85f))
+            else if (lbSeen && ang > 85f)
             {
                 lbFade = 0f; // fast swipe escaped
                 musicGapUntil = Time.time + 2.6f;
