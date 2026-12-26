@@ -388,6 +388,33 @@ namespace Elandrula
             return Mathf.Abs(target - current) > 0.01f
                 || (target == 0f && current != 0f);
         }
+        // v0.6.90 audit: the door latch re-armed
+        // only past 0.3 rad, so a door opened a
+        // crack (0.06-0.3) after a previous
+        // close shut again with no latch, thud
+        // or echo. Re-arm at the same line the
+        // latch fires on; a resting closed door
+        // still cannot fire (prevAngle is also
+        // below the line).
+        static bool LatchRearmed(float angle)
+        {
+            return angle >= 0.06f;
+        }
+        // v0.6.90 audit: the footstep puddle
+        // scan broke on the first puddle within
+        // 1.2m (wet), so a puddle actually
+        // underfoot later in the list was never
+        // seen -- wet step, no splash/ripple.
+        // Per-puddle flags, OR-accumulated;
+        // the scan only stops once both are set.
+        static int PuddleStepFlags(float distSq,
+            float radius)
+        {
+            int f = 0;
+            if (distSq < 1.44f) f |= 1;
+            if (distSq < radius * radius) f |= 2;
+            return f;
+        }
         // v0.6.85 audit: page-open reset put the
         // scroll position back at the top but
         // left ScrollRect.velocity alive; fling
@@ -515,7 +542,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.89";
+        const string AppVersionFallback = "0.6.90";
         static string AppVersion()
         {
             string v = Application.version;
@@ -10649,7 +10676,10 @@ namespace Elandrula
                 if (Mathf.Abs(d.angle - d.target) < 0.002f)
                 { d.angle = d.target; d.vel = 0f; }
                 // v0.1.9 latch settle sound on closing
-                if (d.angle > 0.3f) d.latchPlayed = false;
+                // v0.6.90: re-arm at the fire line,
+                // not 0.3 (see LatchRearmed)
+                if (LatchRearmed(d.angle))
+                    d.latchPlayed = false;
                 if (d.target < 0.01f && !d.latchPlayed
                     && prevAngle >= 0.06f && d.angle < 0.06f
                     && state == State.Playing)
@@ -12461,6 +12491,7 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                         // stone floor; near a puddle the
                         // step turns dull and heavy
                         bool wet = false, steppedIn = false;
+                        int puddleFlags = 0;
                         for (int pi = 0;
                             pi < puddles.Count; pi++)
                         {
@@ -12472,11 +12503,15 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                             float pr = pi
                                 < puddleRadii.Count
                                 ? puddleRadii[pi] : 0.5f;
-                            if (dd < pr * pr)
-                                steppedIn = true;
-                            if (dd < 1.44f)
-                            { wet = true; break; }
+                            // v0.6.90: no break on
+                            // wet alone (see
+                            // PuddleStepFlags)
+                            puddleFlags |=
+                                PuddleStepFlags(dd, pr);
+                            if (puddleFlags == 3) break;
                         }
+                        wet = (puddleFlags & 1) != 0;
+                        steppedIn = (puddleFlags & 2) != 0;
                         // v0.2.3 surfaces: drain grate
                         // rings metallic, wooden door
                         // threshold thuds woody, puddle
