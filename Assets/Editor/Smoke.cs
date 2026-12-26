@@ -1538,6 +1538,86 @@ namespace Elandrula.EditorTools
             {
                 loopVolOk = false;
             }
+            // v0.6.103: joyVec snaps to the held
+            // vector inside 0.0005 (was asymptotic,
+            // wish velocity micro-adjusted every
+            // frame; zero-target <0.004 cutoff
+            // kept); loop levels land exactly via
+            // LoopLevelNext and write on change
+            // only, pipe-flow pitch only audible
+            bool joyVecOk = false;
+            bool loopLevelOk = false;
+            try
+            {
+                var gtP = typeof(Elandrula.ElandrulaGame);
+                var rbfP = System.Reflection
+                    .BindingFlags.NonPublic
+                    | System.Reflection.BindingFlags
+                        .Static;
+                var mJ = gtP.GetMethod(
+                    "JoyVecNext", rbfP);
+                var mLL = gtP.GetMethod(
+                    "LoopLevelNext", rbfP);
+                Vector2 J(Vector2 c, Vector2 tg,
+                        float dt) =>
+                    mJ != null ? (Vector2)mJ.Invoke(
+                        null, new object[] { c, tg, dt })
+                        : new Vector2(-9f, -9f);
+                float LL(float c, float tg,
+                        float st) =>
+                    mLL != null ? (float)mLL.Invoke(
+                        null, new object[]
+                            { c, tg, st }) : -9f;
+                var start = J(Vector2.zero,
+                    new Vector2(0f, 1f), 1f / 60f);
+                joyVecOk = mJ != null
+                    // starting rate 8.5/s kept
+                    && start.y > 0.12f
+                    && start.y < 0.14f
+                    && start.x == 0f
+                    // near held vector: lands exact
+                    && J(new Vector2(0f, 0.9997f),
+                        new Vector2(0f, 1f),
+                        1f / 60f)
+                        == new Vector2(0f, 1f)
+                    // zero target cutoff kept
+                    && J(new Vector2(0.003f, 0f),
+                        Vector2.zero, 1f / 60f)
+                        == Vector2.zero
+                    // steady held: identity
+                    && J(new Vector2(0.5f, -0.5f),
+                        new Vector2(0.5f, -0.5f),
+                        1f / 60f)
+                        == new Vector2(0.5f, -0.5f)
+                    // stopping rate 11/s kept
+                    && J(new Vector2(0f, 1f),
+                        Vector2.zero, 1f / 60f).y
+                        > 0.82f
+                    && J(new Vector2(0f, 1f),
+                        Vector2.zero, 1f / 60f).y
+                        < 0.84f;
+                loopLevelOk = mLL != null
+                    // lands exact, no overshoot
+                    && LL(0.10f, 0.12f, 0.05f) == 0.12f
+                    && LL(0.12f, 0.10f, 0.05f) == 0.10f
+                    // partial step toward target
+                    && Mathf.Abs(LL(0f, 0.24f,
+                        0.8f / 60f) - 0.8f / 60f)
+                        < 0.00001f
+                    // steady: identity (no write)
+                    && LL(0.18f, 0.18f, 0.01f) == 0.18f
+                    && LL(0f, 0f, 0.01f) == 0f
+                    // negative step never reverses
+                    && LL(0.1f, 0.2f, -1f) == 0.1f;
+                Debug.Log("[ElandrulaSmoke] "
+                    + "joyVecOk=" + joyVecOk
+                    + " loopLevelOk=" + loopLevelOk);
+            }
+            catch
+            {
+                joyVecOk = false;
+                loopLevelOk = false;
+            }
             bool player = GameObject.Find("Player") != null;
             // v0.6.95: she is inactive in the menu
             // by design (picture menu); Find
@@ -1601,6 +1681,7 @@ namespace Elandrula.EditorTools
                     && knobVecOk && creakVolOk
                     && doorOcclusionOk && doorOffsetOk
                     && preloadOk && loopVolOk
+                    && joyVecOk && loopLevelOk
                     && shelfCount == 0
                     ? 0 : 2);
         }

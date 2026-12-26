@@ -652,6 +652,57 @@ namespace Elandrula
             return Mathf.Abs(next - want) < 0.001f
                 ? want : next;
         }
+        // v0.6.103 audit: v0.6.100 snapped the
+        // knob visual, but joyVec itself -- the
+        // vector that actually moves the player
+        // -- was the same asymptotic exponential
+        // lerp (8.5/s starting, 11/s stopping),
+        // only zeroed below 0.004 against a zero
+        // target. Holding a steady deflection it
+        // never landed on the held vector, so
+        // the wish velocity and cc.Move step
+        // micro-adjusted every frame forever.
+        // Snap inside 0.0005 (speed error under
+        // 0.0014 m/s, invisible); rates, dead
+        // zone and response curve unchanged, and
+        // the old zero-target <0.004 cutoff is
+        // kept exactly.
+        static Vector2 JoyVecNext(Vector2 cur,
+            Vector2 target, float dt)
+        {
+            float sharp = target.magnitude
+                    > cur.magnitude ? 8.5f : 11f;
+            float k = 1f - Mathf.Exp(
+                -sharp * Mathf.Max(0f, dt));
+            Vector2 next = Vector2.Lerp(
+                cur, target, k);
+            if (target == Vector2.zero
+                && next.magnitude < 0.004f)
+                return Vector2.zero;
+            return (next - target).sqrMagnitude
+                    < 0.0005f * 0.0005f
+                ? target : next;
+        }
+        // v0.6.103 audit: v0.6.100 made the
+        // creak loop and reverb writes
+        // change-only, but the other seven
+        // loop layers (breath, heart, music,
+        // music-low, ambience, drip, pipe
+        // flow) still wrote volume every
+        // frame -- MoveTowards lands exactly,
+        // then the reached value was rewritten
+        // 144x/s standing still; breath/heart
+        // pitch and the breath low-pass cutoff
+        // rode along. One landing helper for
+        // every loop level, written on change
+        // only (ValueNeedsWrite); targets,
+        // rates and pitch curves unchanged.
+        static float LoopLevelNext(float cur,
+            float target, float step)
+        {
+            return Mathf.MoveTowards(cur, target,
+                Mathf.Max(0f, step));
+        }
         // v0.6.102 audit: the sfx slider only
         // Min-capped the breath/heart/creak
         // loop levels, so raising it in pause
@@ -941,7 +992,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.102";
+        const string AppVersionFallback = "0.6.103";
         static string AppVersion()
         {
             string v = Application.version;
@@ -12055,19 +12106,36 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 // needs ~2s to climb back on resume
                 if (!paused)
                 {
-                    breathSrc.volume = Mathf.MoveTowards(
+                    // v0.6.103: change-only writes
+                    // (see LoopLevelNext)
+                    float breathVolNext = LoopLevelNext(
                             breathSrc.volume, bv,
                             Time.unscaledDeltaTime
                                 * (pantK > 0.05f ? 0.9f : 0.25f));
-                    breathSrc.pitch = 0.78f
+                    if (ValueNeedsWrite(
+                            breathSrc.volume,
+                            breathVolNext))
+                        breathSrc.volume = breathVolNext;
+                    float breathPitchNext = 0.78f
                         + exertion * 0.18f
                         + pantK * 0.15f
                         + (lbActive && lbSeen ? 0.30f : 0f);
+                    if (ValueNeedsWrite(
+                            breathSrc.pitch,
+                            breathPitchNext))
+                        breathSrc.pitch = breathPitchNext;
                     if (breathLP != null)
-                        breathLP.cutoffFrequency = 700f
+                    {
+                        float breathCutNext = 700f
                             + exertion * 500f
                             + (lbActive && lbSeen
                                 ? 1200f : 0f);
+                        if (ValueNeedsWrite(
+                                breathLP.cutoffFrequency,
+                                breathCutNext))
+                            breathLP.cutoffFrequency =
+                                breathCutNext;
+                    }
                 }
                 // v0.6.44 heartbeat: only while she is
                 // seen, faster/louder the longer stared
@@ -12081,13 +12149,24 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                         ? (0.35f + hk * 0.55f) * sfxVol : 0f;
                     if (!paused)
                     {
-                        heartSrc.volume =
-                            Mathf.MoveTowards(
+                        // v0.6.103: change-only
+                        float heartVolNext =
+                            LoopLevelNext(
                                 heartSrc.volume, hv,
                                 Time.unscaledDeltaTime
                                     * 1.6f);
-                        heartSrc.pitch =
+                        if (ValueNeedsWrite(
+                                heartSrc.volume,
+                                heartVolNext))
+                            heartSrc.volume =
+                                heartVolNext;
+                        float heartPitchNext =
                             0.85f + hk * 0.85f;
+                        if (ValueNeedsWrite(
+                                heartSrc.pitch,
+                                heartPitchNext))
+                            heartSrc.pitch =
+                                heartPitchNext;
                     }
                 }
             }
@@ -12530,13 +12609,31 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 // v0.5.0 audit: at the old 0.08/s the
                 // flow stayed audible ~1.4s into the
                 // pause menu; duck fast, swell slow
-                pipeFlowSrc.volume = Mathf.MoveTowards(
+                // v0.6.103: change-only volume;
+                // the pitch sine never settles, so
+                // only write it while audible or
+                // swelling in -- at zero volume in
+                // menu/pause/far from pipes it was
+                // an inaudible write every frame
+                float flowVolNext = LoopLevelNext(
                     pipeFlowSrc.volume, flowT,
                     Time.unscaledDeltaTime
                         * (flowT <= 0f ? 0.6f : 0.08f));
-                pipeFlowSrc.pitch = 0.52f
-                    + 0.05f * Mathf.Sin(
-                        Time.time * 0.22f);
+                if (ValueNeedsWrite(
+                        pipeFlowSrc.volume,
+                        flowVolNext))
+                    pipeFlowSrc.volume = flowVolNext;
+                if (flowVolNext > 0f || flowT > 0f)
+                {
+                    float flowPitchNext = 0.52f
+                        + 0.05f * Mathf.Sin(
+                            Time.time * 0.22f);
+                    if (ValueNeedsWrite(
+                            pipeFlowSrc.pitch,
+                            flowPitchNext))
+                        pipeFlowSrc.pitch =
+                            flowPitchNext;
+                }
             }
             // music duck under the scream; v0.2.1 menu
             // bed quieter/farther than in game, smooth
@@ -12573,8 +12670,12 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             musicDepth = Mathf.MoveTowards(musicDepth,
                 depthT, udt * 0.06f);
             bool musicGap = Time.time < musicGapUntil;
+            // v0.6.103: change-only loop writes
+            // (see LoopLevelNext); targets and
+            // rates unchanged
             if (musicSrc != null)
-                musicSrc.volume = Mathf.MoveTowards(
+            {
+                float musicVolNext = LoopLevelNext(
                     musicSrc.volume,
                     (musicGap ? 0.015f
                         : Time.time < musicDuckUntil ? 0.03f
@@ -12582,27 +12683,46 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                         : 0.24f)
                         * pauseK * musicVol * playFadeK,
                     udt * (musicGap ? 1.6f : 0.8f));
+                if (ValueNeedsWrite(musicSrc.volume,
+                        musicVolNext))
+                    musicSrc.volume = musicVolNext;
+            }
             if (!OnlyDoorFlashAudio && musicLowSrc != null)
-                musicLowSrc.volume = Mathf.MoveTowards(
+            {
+                float lowVolNext = LoopLevelNext(
                     musicLowSrc.volume,
                     (inMenu || musicGap ? 0f
                         : musicDepth * 0.3f)
                         * pauseK * musicVol * playFadeK,
                     udt * 0.2f);
+                if (ValueNeedsWrite(
+                        musicLowSrc.volume, lowVolNext))
+                    musicLowSrc.volume = lowVolNext;
+            }
             if (!OnlyDoorFlashAudio && ambLoopSrc != null)
-                ambLoopSrc.volume = Mathf.MoveTowards(
+            {
+                float ambVolNext = LoopLevelNext(
                     ambLoopSrc.volume,
                     (inMenu ? 0.065f
                         : 0.12f + stillK * 0.05f)
                         * pauseK * sfxVol * playFadeK,
                     udt * 0.25f);
+                if (ValueNeedsWrite(
+                        ambLoopSrc.volume, ambVolNext))
+                    ambLoopSrc.volume = ambVolNext;
+            }
             if (!OnlyDoorFlashAudio && dripLoopSrc != null)
-                dripLoopSrc.volume = Mathf.MoveTowards(
+            {
+                float dripVolNext = LoopLevelNext(
                     dripLoopSrc.volume,
                     (inMenu ? 0.07f
                         : 0.16f + stillK * 0.09f)
                         * pauseK * sfxVol * playFadeK,
                     udt * 0.25f);
+                if (ValueNeedsWrite(
+                        dripLoopSrc.volume, dripVolNext))
+                    dripLoopSrc.volume = dripVolNext;
+            }
             if (state == State.Menu || state == State.Intro)
             {
                 // slow breathing sway; her head tilts a touch
@@ -13019,13 +13139,9 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             // damped; sensitive would be ~14)
             Vector2 target = joyTouchId >= 0
                 ? joyRaw : Vector2.zero;
-            float sharp = target.magnitude > joyVec.magnitude
-                ? 8.5f : 11f;
-            float k = 1f - Mathf.Exp(-sharp * dt);
-            joyVec = Vector2.Lerp(joyVec, target, k);
-            if (joyVec.magnitude < 0.004f
-                && target == Vector2.zero)
-                joyVec = Vector2.zero;
+            // v0.6.103: snap to the held vector
+            // (see JoyVecNext); rates unchanged
+            joyVec = JoyVecNext(joyVec, target, dt);
             // knob visual follows the smoothed value with a
             // little extra lag
             // v0.6.100: snap + change-only write
