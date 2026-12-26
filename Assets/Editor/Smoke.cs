@@ -750,6 +750,86 @@ namespace Elandrula.EditorTools
                 joyRestOk = false;
                 guardedDragOk = false;
             }
+            // v0.6.88: vein escape fade starts
+            // from the current pulse alpha (no
+            // jump brighter at the trough), and
+            // a word button hidden mid-press
+            // restores its base colour/scale
+            // OnDisable (uGUI never delivers
+            // PointerUp to inactive objects)
+            bool veinFadeOk = false;
+            bool wordVisualOk = false;
+            try
+            {
+                var gtA = typeof(Elandrula.ElandrulaGame);
+                var rbfA = System.Reflection
+                    .BindingFlags.NonPublic
+                    | System.Reflection.BindingFlags
+                        .Static;
+                var mV = gtA.GetMethod(
+                    "VeinFadeStart", rbfA);
+                float v0 = (float)mV.Invoke(null,
+                    new object[] { 0.92f });
+                float v1 = (float)mV.Invoke(null,
+                    new object[] { 0.92f * 0.82f });
+                float v2 = (float)mV.Invoke(null,
+                    new object[] { 0f });
+                float v3 = (float)mV.Invoke(null,
+                    new object[] { 2f });
+                veinFadeOk = mV != null
+                    && Mathf.Abs(v0 - 1f) < 0.001f
+                    && Mathf.Abs(v1 - 0.82f) < 0.001f
+                    && v2 == 0f && v3 == 1f;
+                System.Type wpvType = null;
+                foreach (var go in Object
+                    .FindObjectsByType<GameObject>(
+                        FindObjectsInactive.Include,
+                        FindObjectsSortMode.None))
+                {
+                    if (go.name != "WordButton")
+                        continue;
+                    foreach (var c in
+                        go.GetComponents<Component>())
+                        if (c.GetType().Name
+                            == "WordPressVisual")
+                            wpvType = c.GetType();
+                    if (wpvType != null) break;
+                }
+                if (wpvType != null)
+                {
+                    var wg = new GameObject(
+                        "SmokeWordVisual",
+                        typeof(UnityEngine.UI.Text));
+                    var wt = wg.GetComponent<
+                        UnityEngine.UI.Text>();
+                    var wc = wg.AddComponent(wpvType);
+                    var baseCol = new Color(
+                        1f, 0.24f, 0.16f, 0f);
+                    wpvType.GetField("label")
+                        .SetValue(wc, wt);
+                    wpvType.GetField("baseCol")
+                        .SetValue(wc, baseCol);
+                    wt.color = new Color(
+                        1f, 0.24f, 0.16f, 0.12f);
+                    wg.transform.localScale =
+                        new Vector3(0.97f, 0.97f, 1f);
+                    wg.SetActive(false);
+                    wordVisualOk =
+                        wt.color == baseCol
+                        && wg.transform.localScale
+                            == Vector3.one;
+                    Object.Destroy(wg);
+                }
+                Debug.Log("[ElandrulaSmoke] "
+                    + "veinFadeOk=" + veinFadeOk
+                    + " wordVisualOk="
+                    + wordVisualOk);
+            }
+            catch
+            {
+                veinFadeOk = false;
+                wordVisualOk = false;
+            }
             bool player = GameObject.Find("Player") != null;
             bool ghost = GameObject.Find("Ghost") != null;
             bool canvas = GameObject.Find("Canvas") != null;
@@ -782,6 +862,7 @@ namespace Elandrula.EditorTools
                     && endAudioOk && terminalWriteOk
                     && overlayCamOk && joyVisualOk
                     && joyRestOk && guardedDragOk
+                    && veinFadeOk && wordVisualOk
                     && shelfCount == 0
                     ? 0 : 2);
         }

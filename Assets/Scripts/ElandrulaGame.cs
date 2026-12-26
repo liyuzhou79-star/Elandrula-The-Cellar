@@ -160,6 +160,29 @@ namespace Elandrula
         }
     }
 
+    // v0.6.88 audit: menu word buttons restored
+    // their press colour/scale only on PointerUp/
+    // Exit, but hiding the page mid-press (second
+    // finger taps PLAY while HELP is held, back
+    // gesture while Back is held) means uGUI never
+    // delivers either -- GetEventList returns empty
+    // for inactive objects -- so the word kept its
+    // press glow and 0.97 scale back in the menu
+    // until the next press cycle. GuardedButton /
+    // slider / ScrollRect all clean up OnDisable;
+    // the word visual does now too.
+    class WordPressVisual : MonoBehaviour
+    {
+        public Text label;
+        public Color baseCol;
+        void OnDisable()
+        {
+            if (label != null) label.color = baseCol;
+            var rt = (RectTransform)transform;
+            if (rt != null) rt.localScale = Vector3.one;
+        }
+    }
+
     // v0.6.31 audit: pause/settings sliders live inside a
     // ScrollRect, but Slider is the drag handler, so a
     // vertical swipe starting on a slider never scrolled
@@ -378,6 +401,17 @@ namespace Elandrula
             sr.velocity = Vector2.zero;
             sr.verticalNormalizedPosition = 1f;
         }
+        // v0.6.88 audit: seen veins pulse at
+        // alpha 0.92 x (0.82..1.0), but escape
+        // reset veinFadeK to 1, so escaping at
+        // the pulse trough made the blood jump
+        // brighter (0.754 -> ~0.92) before the
+        // 0.3s withdrawal fade. Start the fade
+        // from the current alpha instead.
+        static float VeinFadeStart(float alpha)
+        {
+            return Mathf.Clamp01(alpha / 0.92f);
+        }
         // v0.6.86 audit: v0.6.58 stopped the
         // camera rendering behind the opaque
         // menu picture / intro / boot cover,
@@ -451,7 +485,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.87";
+        const string AppVersionFallback = "0.6.88";
         static string AppVersion()
         {
             string v = Application.version;
@@ -8254,6 +8288,9 @@ namespace Elandrula
                 hotCol = new Color(1f, 0.24f, 0.16f, 0.12f); // v0.6.81 effects: press feedback only, do not cover the printed word
                 t.color = baseCol;
             }
+            var wpv = go.AddComponent<WordPressVisual>();
+            wpv.label = t; // v0.6.88
+            wpv.baseCol = baseCol;
             var trig = go.AddComponent<EventTrigger>();
             void AddTrig(EventTriggerType type,
                 UnityEngine.Events.UnityAction<BaseEventData> act)
@@ -12566,7 +12603,14 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             // ease back, music returns after the gap
             if (wasSeen && veinRoot != null
                 && veinRoot.activeSelf)
-                veinFadeK = 1f;
+                // v0.6.88: fade from current pulse
+                // alpha, never jump brighter first
+                veinFadeK = veinImgs != null
+                    && veinImgs.Length > 0
+                    && veinImgs[0] != null
+                    ? VeinFadeStart(
+                        veinImgs[0].color.a)
+                    : 1f;
             else if (veinRoot != null)
                 veinRoot.SetActive(false);
             lbSeenAt = -1f; lbScreamAt = -1f;
