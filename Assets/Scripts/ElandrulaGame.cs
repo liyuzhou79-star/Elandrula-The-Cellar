@@ -545,6 +545,51 @@ namespace Elandrula
         {
             return cur != next;
         }
+        // v0.6.106 audit: the slow sines (menu
+        // sway/breath/face light/fog, pipe-flow
+        // swell, stare FOV breathing, her breath
+        // scale) still read Sin(Time.time * k)
+        // unwrapped; v0.6.55 wrapped the fast
+        // phases for exactly this, but a menu
+        // left overnight (Time.time ~86400, float
+        // ULP ~0.0078, same order as a 144Hz
+        // frame step) quantizes these into
+        // visible steps. Every such k is a
+        // multiple of 0.01, so one accumulated
+        // phase wrapped at 200pi keeps every
+        // sine continuous across the wrap
+        // (k * 200pi is a multiple of 2pi).
+        // Seeded from Time.time on the first
+        // frame, then scaled dt (pause freezes
+        // it exactly like Time.time did).
+        static float SlowPhaseNext(float cur,
+            float dt)
+        {
+            return Mathf.Repeat(cur
+                + Mathf.Max(0f, dt),
+                Mathf.PI * 200f);
+        }
+        // v0.6.106 audit: player yaw, camera
+        // pitch, bob height and the held torch
+        // transform were rewritten every frame
+        // even standing perfectly still (doors
+        // and knobs got change-only writes in
+        // v0.6.61, these missed it) -- dirty
+        // propagation + matrix recompute at
+        // 144Hz in the commonest pose. Compare
+        // against the live transform (no cached
+        // copy, so menu sway / run-start resets
+        // can never be mistaken for written).
+        static bool VecNeedsWrite(Vector3 cur,
+            Vector3 next)
+        {
+            return cur != next;
+        }
+        static bool QuatNeedsWrite(Quaternion cur,
+            Quaternion next)
+        {
+            return cur != next;
+        }
         // v0.6.95 audit: seen admission checked
         // face-on-screen + line of sight but
         // not distance, and the dist>11 escape
@@ -1057,7 +1102,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.105";
+        const string AppVersionFallback = "0.6.106";
         static string AppVersion()
         {
             string v = Application.version;
@@ -1454,6 +1499,7 @@ namespace Elandrula
         // precision (see Update): accumulated and
         // wrapped instead of Sin(Time.time * big)
         float keyAngle, shakePhase, menuTwPhase;
+        float slowPhase = -1f; // v0.6.106
         // v0.6.1 PLAY fade: menu sound bed ducks
         // with the black fade, restores on fade-in
         float playFadeK = 1f;
@@ -11241,6 +11287,14 @@ namespace Elandrula
             menuTwPhase = Mathf.Repeat(
                 menuTwPhase + dt * 12f,
                 Mathf.PI * 20f);
+            // v0.6.106: slow-sine phase (see
+            // SlowPhaseNext); seed once from the
+            // absolute clock so values match the
+            // old Sin(Time.time * k) at boot
+            slowPhase = slowPhase < 0f
+                ? Mathf.Repeat(Time.time,
+                    Mathf.PI * 200f)
+                : SlowPhaseNext(slowPhase, dt);
             UpdateRipples(dt);
             UpdateEchoes(); // v0.4.2
             UpdateDoorThuds(); // v0.5.3
@@ -11939,16 +11993,27 @@ namespace Elandrula
                         && movePlanar > 0.4f
                         ? (moveSprint ? 1f : 0.6f) : 0f;
                     float ph2 = bobPhase; // v0.6.16
-                    heldFlashT.localPosition = new Vector3(
+                    // v0.6.106: change-only (see
+                    // VecNeedsWrite)
+                    var heldPosNext = new Vector3(
                         0.19f + Mathf.Sin(ph2 * 0.5f)
                             * 0.006f * bobK2,
                         -0.19f + Mathf.Sin(ph2)
                             * 0.008f * bobK2,
                         0.34f); // v0.6.4 base matches build
-                    heldFlashT.localRotation =
-                        Quaternion.Euler(
-                            4f + flashSway.y * 0.6f,
-                            -6f + flashSway.x * 0.6f, 0f);
+                    if (VecNeedsWrite(
+                            heldFlashT.localPosition,
+                            heldPosNext))
+                        heldFlashT.localPosition =
+                            heldPosNext;
+                    var heldRotNext = Quaternion.Euler(
+                        4f + flashSway.y * 0.6f,
+                        -6f + flashSway.x * 0.6f, 0f);
+                    if (QuatNeedsWrite(
+                            heldFlashT.localRotation,
+                            heldRotNext))
+                        heldFlashT.localRotation =
+                            heldRotNext;
                     // v0.6.49 audit: unconditional
                     // material write every frame
                     // (144/s at full refresh) even
@@ -12018,7 +12083,7 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             {
                 float fovT = lbActive && lbSeen
                     ? 72f - 1.6f * (0.5f + 0.5f
-                        * Mathf.Sin(Time.time * 4.5f))
+                        * Mathf.Sin(slowPhase * 4.5f))
                     : 72f;
                 float fovNext = Mathf.MoveTowards(
                     cam.fieldOfView, fovT, dt * 14f);
@@ -12712,7 +12777,7 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                         (9f - pipeFlowDist) / 7f)
                         * 0.11f * sfxVol
                         * (0.75f + 0.25f * Mathf.Sin(
-                            Time.time * 0.35f))
+                            slowPhase * 0.35f))
                     : 0f;
                 // v0.5.0 audit: at the old 0.08/s the
                 // flow stayed audible ~1.4s into the
@@ -12735,7 +12800,7 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 {
                     float flowPitchNext = 0.52f
                         + 0.05f * Mathf.Sin(
-                            Time.time * 0.22f);
+                            slowPhase * 0.22f);
                     if (ValueNeedsWrite(
                             pipeFlowSrc.pitch,
                             flowPitchNext))
@@ -12835,6 +12900,7 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             {
                 // slow breathing sway; her head tilts a touch
                 float t = Time.time;
+                float sp = slowPhase; // v0.6.106
                 // v0.3.8 title flicker: brief dim dip
                 // then back, synced to far door sounds
                 // v0.6.94: title text hidden since
@@ -12853,10 +12919,10 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                         0.72f * fk, 0.07f * fk, 0.05f * fk);
                 }
                 playerT.position = new Vector3(
-                    Mathf.Sin(t * 0.23f) * 0.05f, 0f, 74.2f);
+                    Mathf.Sin(sp * 0.23f) * 0.05f, 0f, 74.2f);
                 camT.localRotation = Quaternion.Euler(
-                    2.5f + Mathf.Sin(t * 0.31f) * 0.5f,
-                    Mathf.Sin(t * 0.19f) * 0.8f, 0f);
+                    2.5f + Mathf.Sin(sp * 0.31f) * 0.5f,
+                    Mathf.Sin(sp * 0.19f) * 0.8f, 0f);
                 // v0.2.5 her head: ~6s breath bob (3cm)
                 // and a rare small tilt-and-hold instead
                 // of constant sway; stillness presses more
@@ -12866,10 +12932,10 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                     // continuous slight forward/back
                     // pitch + left/right roll loop,
                     // no twitch, no jump
-                    float breath = Mathf.Sin(t * 1.05f);
+                    float breath = Mathf.Sin(sp * 1.05f);
                     menuHeadCard.position = menuHeadCardBase
                         + new Vector3(
-                            Mathf.Sin(t * 0.21f) * 0.015f,
+                            Mathf.Sin(sp * 0.21f) * 0.015f,
                             breath * 0.012f, 0f);
                     // v0.6.38 menu head twitches like
                     // in game, gentler: ~2Hz roll snap
@@ -12884,11 +12950,11 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                     if (menuFaceLight != null)
                         menuFaceLight.intensity = 75f
                             + breath * 1.5f
-                            + Mathf.Sin(t * 4.3f) * 0.6f;
+                            + Mathf.Sin(sp * 4.3f) * 0.6f;
                 }
                 if (menuBgRt != null)
                 {
-                    float bs = 1f + Mathf.Sin(t * 0.5f)
+                    float bs = 1f + Mathf.Sin(sp * 0.5f)
                         * 0.004f;
                     menuBgRt.localScale =
                         new Vector3(bs, bs, 1f);
@@ -12907,14 +12973,14 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                         var fp = menuFogRends[i]
                             .transform.position;
                         fp.x = menuFogBaseX[i]
-                            + Mathf.Sin(t * 0.07f + ph)
+                            + Mathf.Sin(sp * 0.07f + ph)
                             * 0.45f;
                         menuFogRends[i].transform
                             .position = fp;
                         var fc = menuFogMats[i].color;
                         fc.a = menuFogAlpha[i] * (0.82f
                             + 0.18f * Mathf.Sin(
-                                t * 0.11f + ph * 1.7f));
+                                sp * 0.11f + ph * 1.7f));
                         menuFogMats[i].color = fc;
                     }
             }
@@ -12923,8 +12989,20 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             HandleInput(dt);
             prevPlayerPos = playerT.position;
             MovePlayer(dt);
-            camT.localRotation = Quaternion.Euler(pitch, 0f, 0f);
-            playerT.rotation = Quaternion.Euler(0f, yaw, 0f);
+            // v0.6.106: change-only (see
+            // QuatNeedsWrite); live comparison,
+            // so the menu sway rotation written
+            // above is never mistaken for this
+            var camRotNext = Quaternion.Euler(
+                pitch, 0f, 0f);
+            if (QuatNeedsWrite(camT.localRotation,
+                    camRotNext))
+                camT.localRotation = camRotNext;
+            var playerRotNext = Quaternion.Euler(
+                0f, yaw, 0f);
+            if (QuatNeedsWrite(playerT.rotation,
+                    playerRotNext))
+                playerT.rotation = playerRotNext;
             RefreshInteract();
             UpdatePickups();
             // v0.6.18 audit: win line checked position
@@ -13520,8 +13598,12 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 Mathf.PI * 4f);
             bobAmp = Mathf.MoveTowards(bobAmp,
                 planar > 0.4f ? 0.022f : 0f, dt * 0.09f);
-            camT.localPosition = new Vector3(0f,
-                1.62f + Mathf.Sin(bobPhase) * bobAmp, 0f);
+            var camPosNext = new Vector3(0f,
+                1.62f + Mathf.Sin(bobPhase)
+                    * bobAmp, 0f);
+            if (VecNeedsWrite(camT.localPosition,
+                    camPosNext))
+                camT.localPosition = camPosNext;
         }
 
         // ---------- look-back encounter ----------
@@ -13767,7 +13849,7 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                     Quaternion.Euler(lean,
                         ghostYawOffset + twist, roll);
                 float br = 1f + 0.015f
-                    * Mathf.Sin(Time.time * 2.2f);
+                    * Mathf.Sin(slowPhase * 2.2f);
                 ghostModel.localScale = new Vector3(
                     ghostBaseScale.x,
                     ghostBaseScale.y * br,

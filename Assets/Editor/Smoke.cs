@@ -1753,6 +1753,78 @@ namespace Elandrula.EditorTools
                 occlusionReuseOk = false;
                 reverbResetOk = false;
             }
+            // v0.6.106: slow sines ride one
+            // wrapped phase (period 200pi; every
+            // frequency is a multiple of 0.01, so
+            // each sine is continuous across the
+            // wrap), and steady transforms are
+            // written on change only
+            bool slowPhaseOk = false;
+            bool steadyTransformOk = false;
+            try
+            {
+                var gtS = typeof(Elandrula.ElandrulaGame);
+                var rbfS = System.Reflection
+                    .BindingFlags.NonPublic
+                    | System.Reflection.BindingFlags
+                        .Static;
+                var mSlow = gtS.GetMethod(
+                    "SlowPhaseNext", rbfS);
+                float SP(float cur, float dt) =>
+                    mSlow != null ? (float)mSlow.Invoke(
+                        null, new object[]
+                            { cur, dt }) : -9f;
+                float period = Mathf.PI * 200f;
+                slowPhaseOk = mSlow != null
+                    && SP(1f, 0.5f) == 1.5f
+                    && SP(1f, 0f) == 1f
+                    && SP(1f, -1f) == 1f
+                    && Mathf.Abs(SP(period - 0.01f,
+                        0.02f) - 0.01f) < 0.001f;
+                // wrap continuity for every
+                // frequency the game feeds it
+                foreach (float k in new float[]
+                    { 0.07f, 0.11f, 0.19f, 0.21f,
+                      0.22f, 0.23f, 0.31f, 0.35f,
+                      0.5f, 1.05f, 2.2f, 4.3f,
+                      4.5f })
+                    slowPhaseOk &= Mathf.Abs(
+                        Mathf.Sin(k * (period
+                            - 0.01f))
+                        - Mathf.Sin(k * SP(
+                            period - 0.01f, 0.02f)
+                            - k * 0.02f)) < 0.001f;
+                var mVec = gtS.GetMethod(
+                    "VecNeedsWrite", rbfS);
+                var mQuat = gtS.GetMethod(
+                    "QuatNeedsWrite", rbfS);
+                bool VW(Vector3 a, Vector3 b) =>
+                    mVec != null && (bool)mVec.Invoke(
+                        null, new object[] { a, b });
+                bool QW(Quaternion a, Quaternion b) =>
+                    mQuat != null && (bool)mQuat
+                        .Invoke(null,
+                            new object[] { a, b });
+                steadyTransformOk = mVec != null
+                    && mQuat != null
+                    && !VW(new Vector3(0f, 1.62f, 0f),
+                        new Vector3(0f, 1.62f, 0f))
+                    && VW(new Vector3(0f, 1.62f, 0f),
+                        new Vector3(0f, 1.63f, 0f))
+                    && !QW(Quaternion.Euler(0f, 30f, 0f),
+                        Quaternion.Euler(0f, 30f, 0f))
+                    && QW(Quaternion.Euler(0f, 30f, 0f),
+                        Quaternion.Euler(0f, 31f, 0f));
+                Debug.Log("[ElandrulaSmoke] "
+                    + "slowPhaseOk=" + slowPhaseOk
+                    + " steadyTransformOk="
+                    + steadyTransformOk);
+            }
+            catch
+            {
+                slowPhaseOk = false;
+                steadyTransformOk = false;
+            }
             bool player = GameObject.Find("Player") != null;
             // v0.6.95: she is inactive in the menu
             // by design (picture menu); Find
@@ -1820,6 +1892,8 @@ namespace Elandrula.EditorTools
                     && awaySwipeOk
                     && occlusionReuseOk
                     && reverbResetOk
+                    && slowPhaseOk
+                    && steadyTransformOk
                     && shelfCount == 0
                     ? 0 : 2);
         }
