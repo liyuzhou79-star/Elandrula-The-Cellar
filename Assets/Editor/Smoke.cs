@@ -83,7 +83,14 @@ namespace Elandrula.EditorTools
                     && src.clip.name.Contains("music-demonic"))
                     musicPlaying = true;
             int wordBtns = 0; string titleFont = "none";
+            // v0.6.74 audit: the ELANDRULA title
+            // text is hidden since v0.6.41 (the
+            // words live in the menu picture), and
+            // FindObjectsByType excludes inactive
+            // by default, so titleFont stayed
+            // "none" and the assert always failed
             foreach (var go in Object.FindObjectsByType<GameObject>(
+                FindObjectsInactive.Include,
                 FindObjectsSortMode.None))
             {
                 if (go.name == "WordButton" && go.activeInHierarchy)
@@ -155,61 +162,32 @@ namespace Elandrula.EditorTools
                 + " sighClip=" + sighOk
                 + " screamSegs=1/2/3"
                 + " sighChoices=70/80/85/90/95+1s");
-            // v0.6.36: head card must actually read
-            // on device (v0.6.35 Lit card crushed to
-            // ~2/255, whole head invisible; floor
-            // gradient quad faced down, culled, and
-            // the screen bottom blew out white)
+            // v0.6.74 audit: this block still
+            // asserted the v0.6.40 3D menu (head
+            // SpriteRenderer, MenuDarkVeil,
+            // Map/menu-head pixels); since
+            // v0.6.41 the menu is the target
+            // picture as a UI RawImage and the
+            // 3D menu scene is off, so headOk
+            // was permanently false and the
+            // smoke assert meant nothing. Assert
+            // the picture menu that ships: bg
+            // RawImage textured, no 3D veil.
             bool headOk = false;
             var cardGo = GameObject.Find("MenuBg");
             var veilGo = GameObject.Find("MenuDarkVeil");
-            var floorGo = GameObject.Find("MenuFloorDark");
-            if (cardGo != null && veilGo != null
-                && floorGo == null && Camera.main != null)
+            if (cardGo != null && veilGo == null)
             {
-                var csr = cardGo
-                    .GetComponent<SpriteRenderer>();
-                var vsr = veilGo
-                    .GetComponent<SpriteRenderer>();
-                var headTex = Resources.Load<Texture2D>(
-                    "Map/menu-head");
-                Vector3 vp = Camera.main
-                    .WorldToViewportPoint(
-                        cardGo.transform.position);
-                float centreA = -1f, centreLum = -1f;
-                if (headTex != null && headTex.isReadable)
-                {
-                    var px = headTex.GetPixel(
-                        headTex.width / 2,
-                        headTex.height / 2);
-                    centreA = px.a;
-                    centreLum = px.r; // baked ~62/255
-                }
-                // v0.6.39: resident Sprites/Default
-                // route, sorting floor<veil<head
-                headOk = csr != null && vsr != null
-                    && csr.sharedMaterial.shader.name
-                        .Contains("Sprites/Default")
-                    && csr.sprite != null
-                    && vsr.sprite != null
-                    && centreA > 0.9f
-                    && centreLum > 0.15f
-                    && centreLum < 0.40f
-                    && vp.z > 0f && vp.x > 0.2f
-                    && vp.x < 0.8f && vp.y > 0.2f
-                    && vp.y < 0.8f
-                    && vsr.sortingOrder == 20
-                    && csr.sortingOrder == 30
-                    && veilGo.transform.position.z > 83.8f
-                    && cardGo.transform.position.z < 83.6f;
-                Debug.Log("[ElandrulaSmoke] headCardOk="
-                    + headOk + " shader="
-                    + csr.sharedMaterial.shader.name
-                    + " centreA=" + centreA
-                    + " centreLum=" + centreLum
-                    + " vp=" + vp
-                    + " sort=" + vsr.sortingOrder + "/"
-                    + csr.sortingOrder);
+                var raw = cardGo
+                    .GetComponent<UnityEngine.UI.RawImage>();
+                headOk = raw != null
+                    && raw.texture != null
+                    && raw.texture.name == "menu-bg"
+                    && cardGo.activeInHierarchy;
+                Debug.Log("[ElandrulaSmoke] menuBgOk="
+                    + headOk + " tex="
+                    + (raw != null && raw.texture != null
+                        ? raw.texture.name : "null"));
             }
             // v0.6.72: spawn spheres must clear
             // the floor at an open point in the
@@ -253,6 +231,7 @@ namespace Elandrula.EditorTools
                     && musicPlaying && wordBtns >= 4
                     && titleFont.Contains("Scrawling")
                     && screamOk && sighOk && symOk && headOk
+                    && bloodEdgeOk // v0.6.74: computed but never asserted
                     && spawnSpheresOk
                     ? 0 : 2);
         }

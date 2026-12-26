@@ -277,7 +277,7 @@ namespace Elandrula
         // pause / settings was hardcoded in three
         // places and could drift from the package;
         // read the package version, const fallback
-        const string AppVersionFallback = "0.6.73";
+        const string AppVersionFallback = "0.6.74";
         static string AppVersion()
         {
             string v = Application.version;
@@ -945,6 +945,13 @@ namespace Elandrula
             {
                 ClearTouchState();
                 touchClearedByFocusLoss = true;
+                // v0.6.74 audit: focus loss (shade /
+                // screenshot) never flushed the
+                // debounced volume save; swiping
+                // the app away from recents right
+                // after a slider drag lost it.
+                // No-op when nothing is pending.
+                FlushPrefsSave();
                 return;
             }
             ResumeHeldTouches(); // v0.6.53
@@ -8451,7 +8458,14 @@ namespace Elandrula
                 // back key / PLAY.
                 () => { if (!startingGame
                         && !restartTransition)
-                    Application.Quit(); });
+                    {
+                        // v0.6.74 audit: quitting
+                        // inside the 0.5s debounce
+                        // window lost the volume
+                        // just set in SETTINGS
+                        FlushPrefsSave();
+                        Application.Quit();
+                    } });
             var ver = MakeText(menuRoot.transform, AppVersion(), 30,
                 new Color(0.7f, 0.7f, 0.7f, 0.75f),
                 TextAnchor.MiddleRight);
@@ -9391,7 +9405,10 @@ namespace Elandrula
                 || state == State.Won)
                 FadeToMenu();
             else if (state == State.Menu)
+            {
+                FlushPrefsSave(); // v0.6.74, see Quit
                 Application.Quit();
+            }
         }
 
         void TogglePause()
