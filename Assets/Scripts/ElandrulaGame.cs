@@ -318,7 +318,7 @@ namespace Elandrula
         // pause / settings was hardcoded in three
         // places and could drift from the package;
         // read the package version, const fallback
-        const string AppVersionFallback = "0.6.82";
+        const string AppVersionFallback = "0.6.83";
         static string AppVersion()
         {
             string v = Application.version;
@@ -5870,38 +5870,63 @@ namespace Elandrula
         }
 
         // uniform scale to a target height, centred
-        void PlaceModelByHeight(GameObject template,
+        // v0.6.83 audit: returns whether a clone
+        // really landed. The degenerate-bounds
+        // early return used to fall through to
+        // callers that hid the geometry fallback
+        // unconditionally -- an invisible book/key
+        // that still picked up -- and a missing
+        // Scene child was a null reference.
+        bool PlaceModelByHeight(GameObject template,
             Transform holder, float height)
         {
-            if (template == null) return;
+            if (template == null || holder == null)
+                return false;
             var scene = template.transform.Find("Scene");
+            if (scene == null) return false;
             var b = BoundsOf(scene.gameObject);
-            if (b.size.y < 0.01f) return;
+            if (b.size.y < 0.01f) return false;
             float sc = height / b.size.y;
-            PlaceModelClone(template, holder,
+            return PlaceModelClone(template, holder,
                 new Vector3(sc, sc, sc), b.center,
-                Vector3.zero);
+                Vector3.zero) != null;
         }
 
         async void LoadBookKeyModels()
         {
+            // v0.6.83 audit: eight templates load
+            // sequentially; on a slow device the
+            // player can start, die and hit restart
+            // (scene reload) while this is still
+            // in flight, and the continuation then
+            // touched destroyed books/keys/hooks
+            // (MissingReference in an async void,
+            // nobody catches it). Bail out after
+            // every await if this scene is gone;
+            // the new scene runs its own load.
             var bookEye = await LoadTemplateRaw(
                 "BookEye");
+            if (this == null) return;
             var bookCross = await LoadTemplateRaw(
                 "BookCross");
+            if (this == null) return;
             var keyOct = await LoadTemplateRaw(
                 "KeyOct");
+            if (this == null) return;
             var keyTre = await LoadTemplateRaw(
                 "KeyTre");
+            if (this == null) return;
             var bookT = new[] { bookEye, bookCross };
             var keyT = new[] { keyOct, keyTre };
             for (int i = 0; i < books.Count; i++)
             {
                 var t = bookT[i % 2];
                 if (t == null) continue;
-                PlaceModelByHeight(t,
+                // v0.6.83: hide the fallback only
+                // once the model really landed
+                if (!PlaceModelByHeight(t,
                     books[i].transform.Find("Model"),
-                    0.62f);
+                    0.62f)) continue;
                 var fb = books[i].transform
                     .Find("Fallback");
                 if (fb != null)
@@ -5911,9 +5936,9 @@ namespace Elandrula
             {
                 var t = keyT[i % 2];
                 if (t == null) continue;
-                PlaceModelByHeight(t,
+                if (!PlaceModelByHeight(t,
                     keys[i].transform.Find("Model"),
-                    0.42f);
+                    0.42f)) continue;
                 var fb = keys[i].transform
                     .Find("Fallback");
                 if (fb != null)
@@ -5924,15 +5949,25 @@ namespace Elandrula
             // tip instead of flat on the wall
             var hookT = await LoadTemplateRaw(
                 "Hook");
+            if (this == null) return;
             if (hookT != null)
             {
+                // v0.6.83: hookLoaded moves every
+                // key out to the hook tip; only
+                // claim it when a hook really
+                // landed, else keys float off-wall
+                bool anyHook = false;
                 for (int i = 0; i < hooks.Count; i++)
-                    PlaceModelByHeight(hookT,
+                    anyHook |= PlaceModelByHeight(
+                        hookT,
                         hooks[i].transform.Find("Model"),
                         0.30f);
-                hookLoaded = true;
-                for (int i = 0; i < keys.Count; i++)
-                    PlaceKeyAt(i, lastKeyPreset);
+                if (anyHook)
+                {
+                    hookLoaded = true;
+                    for (int i = 0; i < keys.Count; i++)
+                        PlaceKeyAt(i, lastKeyPreset);
+                }
             }
             // v0.6.76 user: shelf model removed
             // (not loaded, not placed); books
@@ -5945,10 +5980,13 @@ namespace Elandrula
             // full-model scale/centre.
             var exitFrame = await LoadTemplateRaw(
                 "ExitFrame");
+            if (this == null) return;
             var exitL = await LoadTemplateRaw(
                 "ExitLeafL");
+            if (this == null) return;
             var exitR = await LoadTemplateRaw(
                 "ExitLeafR");
+            if (this == null) return;
             if (exitFrame != null && exitL != null
                 && exitR != null && exitDoor != null
                 && exitDoor.pivot2 != null)
@@ -5991,21 +6029,40 @@ namespace Elandrula
                 PlaceModelClone(exitFrame,
                     holder.transform, sc,
                     Vector3.zero, Vector3.zero);
+                // v0.6.83 audit: geometry leaves
+                // were hidden before the model
+                // clones were made; a failed clone
+                // left an invisible exit door
+                // (collider still blocking). Clone
+                // first, hide geometry only when
+                // both leaves really landed.
+                var geoRends = new System.Collections
+                    .Generic.List<Renderer>();
                 foreach (var lp in new[]
                     { exitDoor.pivot, exitDoor.pivot2 })
-                    foreach (var r in lp
+                    geoRends.AddRange(lp
                         .GetComponentsInChildren
-                            <Renderer>(true))
+                            <Renderer>(true));
+                var leafR = PlaceModelClone(exitR,
+                    exitDoor.pivot, sc, Vector3.zero,
+                    new Vector3(0.5278f, 1.3f, 0f));
+                var leafL = PlaceModelClone(exitL,
+                    exitDoor.pivot2, sc, Vector3.zero,
+                    new Vector3(-0.5722f, 1.3f, 0f));
+                if (leafR != null && leafL != null)
+                {
+                    foreach (var r in geoRends)
                     {
                         r.enabled = false;
                         noCullRends.Add(r);
                     }
-                PlaceModelClone(exitR, exitDoor.pivot,
-                    sc, Vector3.zero,
-                    new Vector3(0.5278f, 1.3f, 0f));
-                PlaceModelClone(exitL,
-                    exitDoor.pivot2, sc, Vector3.zero,
-                    new Vector3(-0.5722f, 1.3f, 0f));
+                }
+                else
+                {
+                    if (leafR != null) Destroy(leafR);
+                    if (leafL != null) Destroy(leafL);
+                    Destroy(holder);
+                }
             }
         }
 
@@ -6392,12 +6449,38 @@ namespace Elandrula
                 Debug.LogError("[Elandrula] ghost glb load failed: "
                     + e.Message);
             }
+            // v0.6.83 audit: restart (scene
+            // reload) can land while the ghost
+            // glb is still loading; the
+            // continuation then touched the
+            // destroyed ghostModel (async void,
+            // uncaught). The new scene loads its
+            // own ghost.
+            if (this == null)
+            {
+                if (ghostBytes != null)
+                    Resources.UnloadAsset(ghostBytes);
+                return;
+            }
             if (loaded)
             {
                 ghostModel.localRotation = Quaternion.Euler(
                     0f, ghostYawOffset, 0f);
                 var b = BoundsOf(ghostModel.gameObject);
-                if (b.size.y > 0.01f)
+                // v0.6.83 audit: degenerate bounds
+                // still set ghostReady below, an
+                // invisible encounter counting
+                // stare time; treat as load failure
+                // and take the placeholder path
+                if (b.size.y <= 0.01f)
+                {
+                    for (int ci = ghostModel.childCount - 1;
+                        ci >= 0; ci--)
+                        Destroy(ghostModel.GetChild(ci)
+                            .gameObject);
+                    loaded = false;
+                }
+                else
                 {
                     ghostModel.localScale *= 2.05f / b.size.y;
                     b = BoundsOf(ghostModel.gameObject);
@@ -6406,6 +6489,9 @@ namespace Elandrula
                         ghostT.position.y - b.min.y,
                         ghostT.position.z - b.center.z);
                 }
+            }
+            if (loaded)
+            {
                 var replacedMats =
                     new System.Collections.Generic
                         .List<Material>(); // v0.6.52

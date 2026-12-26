@@ -538,6 +538,33 @@ namespace Elandrula.EditorTools
                     + "twitchRampOk=" + twitchRampOk);
             }
             catch { twitchRampOk = false; }
+            // v0.6.83: model placement reports
+            // success, so fallbacks hide only
+            // once a clone really landed (and
+            // async loads bail after a restart
+            // scene reload instead of touching
+            // destroyed objects).
+            bool modelPlaceOk = false;
+            try
+            {
+                var gt5 = typeof(Elandrula.ElandrulaGame);
+                var rbf5 = System.Reflection
+                    .BindingFlags.NonPublic
+                    | System.Reflection.BindingFlags
+                        .Instance;
+                var pm = gt5.GetMethod(
+                    "PlaceModelByHeight", rbf5);
+                modelPlaceOk = pm != null
+                    && pm.ReturnType == typeof(bool)
+                    && gt5.GetMethod(
+                        "LoadBookKeyModels", rbf5)
+                        != null
+                    && gt5.GetMethod("BuildGhost", rbf5)
+                        != null;
+                Debug.Log("[ElandrulaSmoke] "
+                    + "modelPlaceOk=" + modelPlaceOk);
+            }
+            catch { modelPlaceOk = false; }
             bool player = GameObject.Find("Player") != null;
             bool ghost = GameObject.Find("Ghost") != null;
             bool canvas = GameObject.Find("Canvas") != null;
@@ -566,7 +593,7 @@ namespace Elandrula.EditorTools
                     && wallsMergedOk && exitLockOk
                     && cullRadOk && knobLatchOk
                     && guardedClickOk && losRayOk && tileUvOk
-                    && twitchRampOk
+                    && twitchRampOk && modelPlaceOk
                     && shelfCount == 0
                     ? 0 : 2);
         }
