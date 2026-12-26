@@ -212,7 +212,7 @@ namespace Elandrula
         // pause / settings was hardcoded in three
         // places and could drift from the package;
         // read the package version, const fallback
-        const string AppVersionFallback = "0.6.51";
+        const string AppVersionFallback = "0.6.52";
         static string AppVersion()
         {
             string v = Application.version;
@@ -427,6 +427,7 @@ namespace Elandrula
 
         Material wallMat, floorMat, ceilMat, doorMat, darkMat;
         Material doorDarkMat, ironMat, knobMat; // v0.3.6 shared knob
+        Material doorFrameMat; // v0.6.52 shared, see MakeDoor
         // v0.2.4 regional wall tints (same PBR, cloned):
         // west damp green, north cold blue, east warm
         // brown, south hub = wallMat baseline
@@ -1522,7 +1523,14 @@ namespace Elandrula
             // a stone wrap (posts + header) so the
             // locked identity reads in the architecture
             // too (exit already has its big stone frame)
-            var frameMat = ResMat("Plank", 1f);
+            // v0.6.52 audit: every one of the 29
+            // doors cloned its own identical Plank
+            // frame material (same texture/tiling);
+            // 29 resident materials that also split
+            // the static merge groups. One shared.
+            if (doorFrameMat == null)
+                doorFrameMat = ResMat("Plank", 1f);
+            var frameMat = doorFrameMat;
             bool stoneFrame = locked && !exit;
             foreach (float side in new[] { -0.62f, 0.62f })
             {
@@ -5007,13 +5015,17 @@ namespace Elandrula
             ghostT.gameObject.SetActive(false);
 
             bool loaded = false;
+            TextAsset ghostBytes = null; // v0.6.52
             try
             {
                 var bytes = Resources.Load<TextAsset>(
                     "ElandrulaGhost");
+                ghostBytes = bytes;
                 bool newGhost = bytes != null;
                 if (!newGhost)
-                    bytes = Resources.Load<TextAsset>("GhostWoman");
+                    { bytes = Resources.Load<TextAsset>(
+                        "GhostWoman");
+                      ghostBytes = bytes; }
                 else
                     ghostYawOffset = 0f; // glTF front is +Z
                 if (bytes != null)
@@ -5043,10 +5055,15 @@ namespace Elandrula
                         ghostT.position.y - b.min.y,
                         ghostT.position.z - b.center.z);
                 }
+                var replacedMats =
+                    new System.Collections.Generic
+                        .List<Material>(); // v0.6.52
                 foreach (var rend in
                     ghostModel.GetComponentsInChildren<Renderer>(true))
                 {
-                    var mats = new Material[rend.sharedMaterials.Length];
+                    var origMats = rend.sharedMaterials;
+                    replacedMats.AddRange(origMats);
+                    var mats = new Material[origMats.Length];
                     for (int i = 0; i < mats.Length; i++)
                     {
                         // v0.6.5: glTFast PBR material had
@@ -5055,7 +5072,7 @@ namespace Elandrula
                         // face invisible). Rebuild as
                         // plain URP Lit matte with the
                         // texture from any slot it used.
-                        var src = rend.sharedMaterials[i];
+                        var src = origMats[i];
                         Texture gtex = null;
                         if (src != null)
                         {
@@ -5086,6 +5103,17 @@ namespace Elandrula
                     var col = rend.GetComponent<Collider>();
                     if (col != null) Destroy(col);
                 }
+                // v0.6.52 audit: the glTFast originals
+                // replaced above were never destroyed
+                // and stayed resident all session.
+                // Destroy after every renderer is done
+                // (a material shared between renderers
+                // must stay alive until the last one
+                // has read its texture); textures
+                // survive via the new materials.
+                foreach (var srcMat in replacedMats)
+                    if (srcMat != null)
+                        Destroy(srcMat);
                 ghostBaseScale = ghostModel.localScale;
                 ghostReady = true; // v0.6.51
                 if (state == State.Menu || state == State.Intro)
@@ -5111,6 +5139,15 @@ namespace Elandrula
                 Debug.LogError("[Elandrula] ghost model missing, "
                     + "capsule placeholder");
             }
+            // v0.6.52 audit: BuildGhost is async, so
+            // BootRoutine's UnloadUnusedAssets usually
+            // ran before the model finished loading;
+            // the 6.5MB glb TextAsset then stayed
+            // resident all session. Release it now
+            // that the scene is instantiated (the
+            // byte array copy is already parsed).
+            if (ghostBytes != null)
+                Resources.UnloadAsset(ghostBytes);
         }
 
 
@@ -11014,6 +11051,28 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             1f - Mathf.Pow(1f - t, 3f);
         static float EaseInOut(float t) => t * t * (3f - 2f * t);
 
+        // v0.6.52 audit: intro layer textures were
+        // still referenced by the intro sprites when
+        // BootRoutine ran UnloadUnusedAssets, and
+        // destroying the overlay alone left the
+        // runtime sprites + textures (plus the
+        // introTexCache references) resident for the
+        // whole session. Destroy the sprites, drop
+        // the cache, unload what is now unused.
+        void ReleaseIntroAssets(Image[] imgs,
+            Image unityIcon)
+        {
+            if (imgs != null)
+                foreach (var im in imgs)
+                    if (im != null && im.sprite != null)
+                        Destroy(im.sprite);
+            if (unityIcon != null
+                && unityIcon.sprite != null)
+                Destroy(unityIcon.sprite);
+            introTexCache = null;
+            Resources.UnloadUnusedAssets();
+        }
+
         IEnumerator IntroRoutine()
         {
             const float S = 1080f / 976f;
@@ -11080,6 +11139,7 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 introElapsed = 10f;
                 introAnimDone = true;
                 while (!bootDone) yield return null;
+                ReleaseIntroAssets(imgs, null);
                 Destroy(overlay);
                 ShowMenu();
                 Debug.Log("[Elandrula] intro done "
@@ -11230,6 +11290,7 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 yield return null;
             }
             if (src != null) { src.Stop(); Destroy(src.gameObject); }
+            ReleaseIntroAssets(imgs, unityIcon);
             Destroy(overlay);
             if (musicWas && musicSrc != null) musicSrc.UnPause();
             // v0.3.5: music built during the intro was
