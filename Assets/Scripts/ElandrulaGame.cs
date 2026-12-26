@@ -277,7 +277,7 @@ namespace Elandrula
         // pause / settings was hardcoded in three
         // places and could drift from the package;
         // read the package version, const fallback
-        const string AppVersionFallback = "0.6.61";
+        const string AppVersionFallback = "0.6.62";
         static string AppVersion()
         {
             string v = Application.version;
@@ -5057,14 +5057,16 @@ namespace Elandrula
                 + " transpieces=" + transPieces);
         }
 
+        // v0.6.62 user order: books big on the
+        // floor in a room corner (never floating),
+        // keys hanging on a wall (room or
+        // corridor), 3D models from the user's
+        // three-view sheets (eye/cross books,
+        // octagon/trefoil keys, alternating).
+        // Geometry below is only a load-failure
+        // fallback.
         void PlaceBooks()
         {
-            // v0.6.42 simple geometry book (dark red
-            // cover + cream pages + spine), emissive
-            // tint instead of a point light per book
-            // (12 lights would hurt frame rate). No
-            // external model: DeathBook licence was
-            // never verified, so it stays unused.
             var cover = new Material(Shader.Find(
                 "Universal Render Pipeline/Lit"));
             cover.color = new Color(0.32f, 0.06f, 0.05f);
@@ -5079,37 +5081,31 @@ namespace Elandrula
             pages.EnableKeyword("_EMISSION");
             pages.SetColor("_EmissionColor",
                 new Color(0.07f, 0.06f, 0.04f));
-            int i = 0;
-            foreach (var b in BookPresets[0])
+            for (int i = 0; i < BookPresets[0].Length; i++)
             {
                 var go = new GameObject("Book");
                 go.transform.SetParent(transform, false);
-                go.transform.position =
-                    new Vector3(b[0], 0.55f, b[1]);
-                go.transform.rotation = Quaternion.Euler(
-                    -18f, (i * 47f) % 360f, 0f);
-                var cov = Box("BookCover",
-                    go.transform.position,
-                    new Vector3(0.34f, 0.07f, 0.46f),
-                    cover, go.transform);
+                var fb = new GameObject("Fallback");
+                fb.transform.SetParent(go.transform, false);
+                var cov = Box("BookCover", Vector3.zero,
+                    new Vector3(0.44f, 0.10f, 0.62f),
+                    cover, fb.transform);
                 cov.transform.localPosition = Vector3.zero;
                 Destroy(cov.GetComponent<Collider>());
-                var pg = Box("BookPages",
-                    go.transform.position,
-                    new Vector3(0.30f, 0.045f, 0.42f),
-                    pages, go.transform);
+                var pg = Box("BookPages", Vector3.zero,
+                    new Vector3(0.40f, 0.07f, 0.58f),
+                    pages, fb.transform);
                 pg.transform.localPosition =
                     new Vector3(0.015f, 0.012f, 0f);
                 Destroy(pg.GetComponent<Collider>());
-                var sp = Box("BookSpine",
-                    go.transform.position,
-                    new Vector3(0.05f, 0.085f, 0.46f),
-                    cover, go.transform);
-                sp.transform.localPosition =
-                    new Vector3(-0.155f, 0f, 0f);
-                Destroy(sp.GetComponent<Collider>());
+                var model = new GameObject("Model");
+                model.transform.SetParent(go.transform, false);
+                // model long axis is +Y, cover faces
+                // +Z: lay flat, cover up
+                model.transform.localRotation =
+                    Quaternion.Euler(-90f, 0f, 0f);
                 books.Add(go);
-                i++;
+                PlaceBookAt(i, 0);
             }
         }
 
@@ -5117,37 +5113,310 @@ namespace Elandrula
         {
             var gold = new Material(Shader.Find(
                 "Universal Render Pipeline/Lit"));
-            gold.color = new Color(0.85f, 0.62f, 0.15f);
-            gold.SetFloat("_Metallic", 0.8f);
-            gold.SetFloat("_Smoothness", 0.6f);
-            // v0.6.42 emissive instead of a point
-            // light per key (frame rate)
+            gold.color = new Color(0.55f, 0.38f, 0.22f);
+            gold.SetFloat("_Metallic", 0.6f);
+            gold.SetFloat("_Smoothness", 0.5f);
             gold.EnableKeyword("_EMISSION");
             gold.SetColor("_EmissionColor",
-                new Color(0.16f, 0.10f, 0.02f));
-            foreach (var k in KeyPresets[0])
+                new Color(0.10f, 0.07f, 0.03f));
+            for (int i = 0; i < KeyPresets[0].Length; i++)
             {
                 var go = new GameObject("Key");
                 go.transform.SetParent(transform, false);
-                go.transform.position =
-                    new Vector3(k[0], 0.55f, k[1]);
+                var fb = new GameObject("Fallback");
+                fb.transform.SetParent(go.transform, false);
                 var ring = GameObject.CreatePrimitive(
                     PrimitiveType.Cylinder);
-                ring.transform.SetParent(go.transform, false);
+                ring.transform.SetParent(fb.transform, false);
+                ring.transform.localPosition =
+                    new Vector3(0f, 0.13f, 0f);
                 ring.transform.localRotation =
                     Quaternion.Euler(90f, 0f, 0f);
                 ring.transform.localScale =
-                    new Vector3(0.17f, 0.025f, 0.17f);
+                    new Vector3(0.15f, 0.02f, 0.15f);
                 ring.GetComponent<Renderer>().sharedMaterial = gold;
                 Destroy(ring.GetComponent<Collider>());
-                var stem = Box("KeyStem",
-                    go.transform.position + new Vector3(0.16f, 0f, 0f),
-                    new Vector3(0.3f, 0.045f, 0.045f), gold,
-                    go.transform);
+                var stem = Box("KeyStem", Vector3.zero,
+                    new Vector3(0.045f, 0.30f, 0.045f), gold,
+                    fb.transform);
                 stem.transform.localPosition =
-                    new Vector3(0.16f, 0f, 0f);
+                    new Vector3(0f, -0.08f, 0f);
                 Destroy(stem.GetComponent<Collider>());
+                var model = new GameObject("Model");
+                model.transform.SetParent(go.transform, false);
                 keys.Add(go);
+                PlaceKeyAt(i, 0);
+            }
+            LoadBookKeyModels();
+        }
+
+        // room rect containing a preset point
+        float[] RoomOf(float x, float z)
+        {
+            for (int i = RoomStart; i < Rooms.Length; i++)
+            {
+                var r = Rooms[i];
+                if (x >= r[0] && x <= r[2]
+                    && z >= r[1] && z <= r[3])
+                    return r;
+            }
+            return null;
+        }
+
+        void PlaceBookAt(int i, int preset)
+        {
+            var bp = BookPresets[preset][i];
+            var room = RoomOf(bp[0], bp[1]);
+            Vector3 pos;
+            float yaw;
+            if (room == null)
+            {
+                pos = new Vector3(bp[0], 0.07f, bp[1]);
+                yaw = (i * 47f) % 360f;
+            }
+            else
+            {
+                float cx = (room[0] + room[2]) * 0.5f;
+                float cz = (room[1] + room[3]) * 0.5f;
+                // nearest corner first, skip corners
+                // a door opens into (<1.7m to a door)
+                var corners = new[]
+                {
+                    new Vector2(room[0], room[1]),
+                    new Vector2(room[0], room[3]),
+                    new Vector2(room[2], room[1]),
+                    new Vector2(room[2], room[3]),
+                };
+                System.Array.Sort(corners, (a, b) =>
+                    (a - new Vector2(bp[0], bp[1]))
+                        .sqrMagnitude.CompareTo(
+                    (b - new Vector2(bp[0], bp[1]))
+                        .sqrMagnitude));
+                Vector2 corner = corners[0];
+                foreach (var c in corners)
+                {
+                    bool nearDoor = false;
+                    foreach (var d in MapDoors)
+                    {
+                        float dx = c.x - (float)d[0];
+                        float dz = c.y - (float)d[1];
+                        if (dx * dx + dz * dz < 2.89f)
+                        { nearDoor = true; break; }
+                    }
+                    if (!nearDoor) { corner = c; break; }
+                }
+                float ix = corner.x
+                    + Mathf.Sign(cx - corner.x) * 0.55f;
+                float iz = corner.y
+                    + Mathf.Sign(cz - corner.y) * 0.55f;
+                pos = new Vector3(ix, 0.07f, iz);
+                yaw = Mathf.Atan2(cx - ix, cz - iz)
+                    * Mathf.Rad2Deg
+                    + ((i * 37) % 25) - 12f;
+            }
+            books[i].transform.position = pos;
+            books[i].transform.rotation =
+                Quaternion.Euler(0f, yaw, 0f);
+        }
+
+        // corridor wall anchors (raw coords) for
+        // the first two keys of each preset,
+        // rotated by preset so corridor keys move
+        static readonly float[][] CorridorKeyAnchors =
+        {
+            new float[] { -10f, -25f },
+            new float[] { 10f, -25f },
+            new float[] { -14f, -10f },
+            new float[] { 14f, -10f },
+            new float[] { -5f, 10f },
+            new float[] { -8f, 18f },
+            new float[] { 8f, 18f },
+            new float[] { -24f, 12f },
+            new float[] { 24f, 12f },
+            new float[] { 0f, -14f },
+            new float[] { -20f, 4f },
+            new float[] { 20f, 4f },
+        };
+
+        void PlaceKeyAt(int i, int preset)
+        {
+            Vector2 target;
+            if (i < 2)
+            {
+                var a = CorridorKeyAnchors[
+                    (preset * 2 + i)
+                    % CorridorKeyAnchors.Length];
+                target = new Vector2(
+                    a[0] * MapScale, a[1] * MapScale);
+            }
+            else
+            {
+                var kp = KeyPresets[preset][i];
+                target = new Vector2(kp[0], kp[1]);
+            }
+            // snap to the nearest built wall segment
+            float bestD = float.MaxValue;
+            Vector2 bestP = target, bestDir = Vector2.right;
+            foreach (var sg in wallSegs)
+            {
+                var a = new Vector2(sg[0], sg[1]);
+                var b = new Vector2(sg[2], sg[3]);
+                var ab = b - a;
+                float len2 = ab.sqrMagnitude;
+                if (len2 < 0.0001f) continue;
+                float t = Mathf.Clamp01(
+                    Vector2.Dot(target - a, ab) / len2);
+                var p = a + ab * t;
+                float d = (target - p).sqrMagnitude;
+                if (d < bestD)
+                {
+                    bestD = d; bestP = p;
+                    bestDir = ab / Mathf.Sqrt(len2);
+                }
+            }
+            // slide away from a door opening
+            foreach (var d in MapDoors)
+            {
+                var dc = new Vector2(
+                    (float)d[0], (float)d[1]);
+                float dist = Vector2.Distance(bestP, dc);
+                if (dist < 1.1f)
+                {
+                    float side = Vector2.Dot(
+                        bestP - dc, bestDir) >= 0f ? 1f : -1f;
+                    bestP += bestDir * side * (1.1f - dist);
+                }
+            }
+            var normal2 = target - bestP;
+            if (normal2.sqrMagnitude < 0.0001f)
+                normal2 = new Vector2(-bestDir.y, bestDir.x);
+            normal2.Normalize();
+            var pos = new Vector3(
+                bestP.x + normal2.x * 0.09f, 1.35f,
+                bestP.y + normal2.y * 0.09f);
+            keys[i].transform.position = pos;
+            keys[i].transform.rotation = Quaternion.LookRotation(
+                new Vector3(normal2.x, 0f, normal2.y));
+            Debug.Log("[Elandrula] key " + i + " preset "
+                + preset + " at " + pos.x.ToString("F1")
+                + "," + pos.z.ToString("F1"));
+        }
+
+        async void LoadBookKeyModels()
+        {
+            string[] names =
+                { "BookEye", "BookCross", "KeyOct", "KeyTre" };
+            float[] heights = { 0.62f, 0.62f, 0.42f, 0.42f };
+            var templates = new GameObject[4];
+            for (int n = 0; n < names.Length; n++)
+            {
+                try
+                {
+                    var bytes = Resources.Load<TextAsset>(names[n]);
+                    if (bytes == null)
+                    {
+                        Debug.LogError("[Elandrula] "
+                            + names[n] + " bytes missing");
+                        continue;
+                    }
+                    var root = new GameObject(names[n] + "Template");
+                    root.transform.SetParent(transform, false);
+                    root.SetActive(false);
+                    var scene = new GameObject("Scene");
+                    scene.transform.SetParent(root.transform, false);
+                    var gltf = new GltfImport();
+                    bool ok = await gltf.Load(bytes.bytes)
+                        && await gltf.InstantiateMainSceneAsync(
+                            scene.transform);
+                    if (!ok)
+                    {
+                        Debug.LogError("[Elandrula] "
+                            + names[n] + " glb load failed");
+                        Destroy(root);
+                        continue;
+                    }
+                    var b = BoundsOf(scene);
+                    if (b.size.y > 0.01f)
+                    {
+                        scene.transform.localPosition = -b.center;
+                        float sc = heights[n] / b.size.y;
+                        root.transform.localScale =
+                            new Vector3(sc, sc, sc);
+                    }
+                    foreach (var rend in scene
+                        .GetComponentsInChildren<Renderer>(true))
+                    {
+                        var origMats = rend.sharedMaterials;
+                        var mats = new Material[origMats.Length];
+                        for (int m = 0; m < mats.Length; m++)
+                        {
+                            Texture tex = null;
+                            var src = origMats[m];
+                            if (src != null)
+                            {
+                                foreach (var pn in src
+                                    .GetTexturePropertyNames())
+                                {
+                                    var t = src.GetTexture(pn);
+                                    if (t != null)
+                                    { tex = t; break; }
+                                }
+                                if (tex == null)
+                                    tex = src.mainTexture;
+                            }
+                            mats[m] = new Material(Shader.Find(
+                                "Universal Render Pipeline/Lit"));
+                            if (tex != null)
+                            {
+                                mats[m].SetTexture("_BaseMap", tex);
+                                mats[m].EnableKeyword("_EMISSION");
+                                mats[m].SetTexture(
+                                    "_EmissionMap", tex);
+                                mats[m].SetColor("_EmissionColor",
+                                    new Color(0.22f, 0.22f, 0.22f));
+                            }
+                            mats[m].color = Color.white;
+                            mats[m].SetFloat("_Smoothness", 0.15f);
+                            mats[m].SetFloat("_Metallic", 0f);
+                        }
+                        rend.materials = mats;
+                        var col = rend.GetComponent<Collider>();
+                        if (col != null) Destroy(col);
+                    }
+                    templates[n] = root;
+                    Debug.Log("[Elandrula] " + names[n]
+                        + " model loaded h="
+                        + heights[n].ToString("F2"));
+                }
+                catch (Exception e)
+                {
+                    Debug.LogError("[Elandrula] " + names[n]
+                        + " load exception: " + e.Message);
+                }
+            }
+            for (int i = 0; i < books.Count; i++)
+            {
+                var t = templates[i % 2];
+                if (t == null) continue;
+                var holder = books[i].transform.Find("Model");
+                var clone = Instantiate(t, holder);
+                clone.SetActive(true);
+                clone.transform.localPosition = Vector3.zero;
+                clone.transform.localRotation = Quaternion.identity;
+                var fb = books[i].transform.Find("Fallback");
+                if (fb != null) fb.gameObject.SetActive(false);
+            }
+            for (int i = 0; i < keys.Count; i++)
+            {
+                var t = templates[2 + (i % 2)];
+                if (t == null) continue;
+                var holder = keys[i].transform.Find("Model");
+                var clone = Instantiate(t, holder);
+                clone.SetActive(true);
+                clone.transform.localPosition = Vector3.zero;
+                clone.transform.localRotation = Quaternion.identity;
+                var fb = keys[i].transform.Find("Fallback");
+                if (fb != null) fb.gameObject.SetActive(false);
             }
         }
 
@@ -8419,17 +8688,13 @@ namespace Elandrula
             for (int i = 0; i < books.Count; i++)
             {
                 if (books[i] == null) continue;
-                var bp = BookPresets[spawnPreset][i];
-                books[i].transform.position =
-                    new Vector3(bp[0], 0.55f, bp[1]);
+                PlaceBookAt(i, spawnPreset);
                 books[i].SetActive(true);
             }
             for (int i = 0; i < keys.Count; i++)
             {
                 if (keys[i] == null) continue;
-                var kp = KeyPresets[spawnPreset][i];
-                keys[i].transform.position =
-                    new Vector3(kp[0], 0.55f, kp[1]);
+                PlaceKeyAt(i, spawnPreset);
                 keys[i].SetActive(true);
             }
             UpdateCount();
@@ -9515,10 +9780,7 @@ namespace Elandrula
                     * Mathf.Lerp(1.25f, 0.8f,
                         Mathf.Clamp01(creakVel / 2.2f));
             }
-            foreach (var k in keys)
-                if (k != null && k.activeSelf)
-                    k.transform.rotation = Quaternion.Euler(
-                        0f, keyAngle, 0f); // v0.6.55
+            // v0.6.62 wall-hung keys: no spin
             // v0.2.2 menu lights only in menu/intro:
             // in game they are off (no leak, saves frames);
             // pause keeps the same darkness as playing
