@@ -4,16 +4,52 @@ using UnityEngine;
 
 namespace Elandrula.EditorTools
 {
+    [InitializeOnLoad]
     public static class Smoke
     {
         static int frames;
         static double startAt;
+        static bool subscribed;
+
+        // v0.6.95 audit: Run subscribed Tick
+        // then entered Play Mode, but the
+        // project reloads domain + scene on
+        // play entry and the reload clears
+        // static delegates -- Tick never ran,
+        // no ElandrulaSmoke summary in any
+        // log since v0.6.77, every smoke run
+        // died on the 420s timeout kill with
+        // the assertions compiled but never
+        // executed. SessionState survives the
+        // reload; the static ctor re-subscribes.
+        static Smoke()
+        {
+            if (SessionState.GetBool(
+                    "ElandrulaSmokeRunning", false))
+            {
+                startAt = SessionState.GetFloat(
+                    "ElandrulaSmokeStartAt", 0f);
+                EnsureSubscribed();
+            }
+        }
+
+        static void EnsureSubscribed()
+        {
+            if (subscribed) return;
+            subscribed = true;
+            EditorApplication.update += Tick;
+        }
 
         public static void Run()
         {
             EditorSceneManager.OpenScene("Assets/Scenes/Main.unity");
             startAt = EditorApplication.timeSinceStartup;
-            EditorApplication.update += Tick;
+            SessionState.SetBool(
+                "ElandrulaSmokeRunning", true);
+            SessionState.SetFloat(
+                "ElandrulaSmokeStartAt",
+                (float)startAt);
+            EnsureSubscribed();
             EditorApplication.isPlaying = true;
         }
 
@@ -37,6 +73,9 @@ namespace Elandrula.EditorTools
             if (!menuUp && frames < 240 && elapsed < 25.0)
                 return;
             EditorApplication.update -= Tick;
+            subscribed = false;
+            SessionState.SetBool(
+                "ElandrulaSmokeRunning", false);
             int doors = 0, books = 0, stains = 0,
                 puddles = 0, beams = 0, drains = 0,
                 hooks = 0, corners = 0, bands = 0,
@@ -530,10 +569,13 @@ namespace Elandrula.EditorTools
                     new object[] { true, 10f, 10.12f });
                 float k4 = (float)mK.Invoke(null,
                     new object[] { true, -1f, 10f });
+                // v0.6.95: k3 exact ==1 was float-
+                // brittle ((10.12f-10f)/0.12f lands
+                // a hair under 1); tolerance it
                 twitchRampOk = mK != null && k0 == 0f
                     && k1 == 0f
                     && Mathf.Abs(k2 - 0.5f) < 0.001f
-                    && k3 == 1f && k4 == 1f;
+                    && k3 > 0.999f && k4 == 1f;
                 Debug.Log("[ElandrulaSmoke] "
                     + "twitchRampOk=" + twitchRampOk);
             }
@@ -1078,8 +1120,45 @@ namespace Elandrula.EditorTools
             {
                 steadyWriteOk = false;
             }
+            // v0.6.95: seen admission shares the
+            // 11m escape line -- past it the
+            // jumpscare fired and she vanished
+            // the same frame, never rendered
+            bool seenAdmitOk = false;
+            try
+            {
+                var gtH = typeof(Elandrula.ElandrulaGame);
+                var mS = gtH.GetMethod(
+                    "SeenAdmitted",
+                    System.Reflection.BindingFlags.NonPublic
+                        | System.Reflection.BindingFlags
+                            .Static);
+                bool S(bool on, bool los, float d) =>
+                    (bool)mS.Invoke(null,
+                        new object[] { on, los, d });
+                seenAdmitOk = mS != null
+                    && S(true, true, 2.4f)
+                    && S(true, true, 11f)
+                    && !S(true, true, 11.01f)
+                    && !S(true, true, 20f)
+                    && !S(false, true, 2.4f)
+                    && !S(true, false, 2.4f);
+                Debug.Log("[ElandrulaSmoke] "
+                    + "seenAdmitOk=" + seenAdmitOk);
+            }
+            catch
+            {
+                seenAdmitOk = false;
+            }
             bool player = GameObject.Find("Player") != null;
-            bool ghost = GameObject.Find("Ghost") != null;
+            // v0.6.95: she is inactive in the menu
+            // by design (picture menu); Find
+            // excludes inactive, include them
+            bool ghost = false;
+            foreach (var go in Object.FindObjectsByType<GameObject>(
+                FindObjectsInactive.Include,
+                FindObjectsSortMode.None))
+                if (go.name == "Ghost") { ghost = true; break; }
             bool canvas = GameObject.Find("Canvas") != null;
             Debug.Log("[ElandrulaSmoke] frames=" + frames
                 + " player=" + player + " ghost=" + ghost
@@ -1097,9 +1176,19 @@ namespace Elandrula.EditorTools
             EditorApplication.Exit(
                 menuVisible && player && ghost && canvas
                     && doors == 29 && books == 14 // v0.6.71: PlaceBooks builds 14 active books at boot; ==0 always failed
-                    && stains > 40 && merged > 20
+                    // v0.6.95: DampStain originals are
+                    // merged into AtmoMerged and
+                    // destroyed (build log stains=222);
+                    // name count is 0 by construction,
+                    // merged>20 is the live check
+                    && merged > 20
                     && musicPlaying && wordBtns >= 4
-                    && titleFont.Contains("Scrawling")
+                    // v0.6.95: font asset name is
+                    // lowercase "scrawling"; the
+                    // capital-S Contains always failed
+                    && titleFont.IndexOf("scrawling",
+                        System.StringComparison
+                            .OrdinalIgnoreCase) >= 0
                     && screamOk && sighOk && symOk && headOk
                     && bloodEdgeOk // v0.6.74: computed but never asserted
                     && spawnSpheresOk && west1RoomOk
@@ -1116,6 +1205,7 @@ namespace Elandrula.EditorTools
                     && pickupSweepOk
                     && ghostClearOk && knobAxisOk
                     && steadyWriteOk
+                    && seenAdmitOk
                     && shelfCount == 0
                     ? 0 : 2);
         }

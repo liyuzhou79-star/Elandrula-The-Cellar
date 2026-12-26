@@ -530,6 +530,23 @@ namespace Elandrula
         {
             return cur != next;
         }
+        // v0.6.95 audit: seen admission checked
+        // face-on-screen + line of sight but
+        // not distance, and the dist>11 escape
+        // test sits after the seen block.
+        // Running unseen past 11m and turning
+        // back fired veins / thud / stinger /
+        // lock-on / sputter, then the escape
+        // test ended the encounter and hid her
+        // the same frame -- full jumpscare,
+        // ghost never rendered. Admission now
+        // shares the 11m escape line; inside
+        // it every seen value is unchanged.
+        static bool SeenAdmitted(bool onScreen,
+            bool los, float dist)
+        {
+            return onScreen && los && dist <= 11f;
+        }
         // v0.6.86 audit: v0.6.58 stopped the
         // camera rendering behind the opaque
         // menu picture / intro / boot cover,
@@ -633,7 +650,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.94";
+        const string AppVersionFallback = "0.6.95";
         static string AppVersion()
         {
             string v = Application.version;
@@ -13131,7 +13148,8 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 && vp.x > 0.03f && vp.x < 0.97f
                 && vp.y > 0.03f && vp.y < 0.97f;
 
-            if (!lbSeen && onScreen && los)
+            if (!lbSeen && SeenAdmitted(
+                    onScreen, los, dist))
             {
                 lbSeen = true;
                 lbSeenAt = Time.time;
