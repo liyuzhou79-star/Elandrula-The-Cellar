@@ -179,7 +179,7 @@ namespace Elandrula
         // pause / settings was hardcoded in three
         // places and could drift from the package;
         // read the package version, const fallback
-        const string AppVersionFallback = "0.6.46";
+        const string AppVersionFallback = "0.6.47";
         static string AppVersion()
         {
             string v = Application.version;
@@ -601,7 +601,12 @@ namespace Elandrula
             return Mathf.Clamp(
                 Mathf.CeilToInt((float)best), 60, 240);
         }
-        static int lastRequestedRefresh;
+        // v0.6.47 audit: sentinel was 0, but a
+        // Display.Mode id can itself be 0, so
+        // bestId 0 read as "already requested"
+        // and preferredDisplayModeId was never
+        // written; panel could stay at 60Hz
+        static int lastRequestedRefresh = -1;
         static void RequestDisplayRefresh(int wantFps)
         {
             try
@@ -709,7 +714,34 @@ namespace Elandrula
         // lookTouchId blocking new fingers.
         void OnApplicationPause(bool pausedApp)
         {
-            if (pausedApp) ClearTouchState();
+            if (pausedApp)
+            {
+                ClearTouchState();
+                FlushPrefsSave(); // v0.6.47
+            }
+        }
+
+        // v0.6.47 audit: volume setters ran
+        // PlayerPrefs.Save() on every slider
+        // value change, i.e. a synchronous disk
+        // write per drag event, janking the
+        // slider itself. SetFloat is immediate;
+        // the disk flush is debounced to 0.5s
+        // after the last change (Update), and
+        // forced on backgrounding above.
+        bool prefsSavePending;
+        float prefsSaveAt;
+        void MarkPrefsDirty()
+        {
+            prefsSavePending = true;
+            prefsSaveAt = Time.realtimeSinceStartup
+                + 0.5f;
+        }
+        void FlushPrefsSave()
+        {
+            if (!prefsSavePending) return;
+            prefsSavePending = false;
+            PlayerPrefs.Save();
         }
 
         void OnApplicationFocus(bool focused)
@@ -720,7 +752,7 @@ namespace Elandrula
             int wantFps = MaxRefreshRate();
             Application.targetFrameRate = wantFps;
             QualitySettings.vSyncCount = 0;
-            lastRequestedRefresh = 0;
+            lastRequestedRefresh = -1; // v0.6.47
             RequestDisplayRefresh(wantFps);
         }
 
@@ -7390,6 +7422,18 @@ namespace Elandrula
                 if (da5 != null) da5.Stop();
             if (doorCreakSrc != null)
                 doorCreakSrc.volume = 0f;
+            // v0.6.47 audit: heartbeat (v0.6.44),
+            // breath loop and the footstep
+            // one-shot were missing here, so
+            // pause -> menu unfroze them over
+            // the menu (heart ~0.56s, breath
+            // ~2s at encounter level). Loops
+            // keep running silent; Update
+            // climbs them back next run.
+            if (stepSrc != null) stepSrc.Stop();
+            if (heartSrc != null) heartSrc.volume = 0f;
+            if (breathSrc != null)
+                breathSrc.volume = 0f;
             doorThudPend.Clear();
             echoPend.Clear();
         }
@@ -7543,6 +7587,14 @@ namespace Elandrula
             // re-sync the flash button (flashOn
             // persists across runs)
             fpsAcc = 0f; fpsFrames = 0;
+            // v0.6.47 audit: dynamic-resolution
+            // timers rode across menu round-trips
+            // at full scale (menu recovery only
+            // clears them while scale < 1), so a
+            // near-threshold low-fps tally from
+            // the last run stepped the new run
+            // down on its first slow frame
+            lowFpsFor = 0f; highFpsFor = 0f;
             fpsShowAt = Time.time + 0.5f;
             lastFpsShown = -1;
             if (fpsText != null) fpsText.text = "";
@@ -7926,7 +7978,7 @@ namespace Elandrula
         {
             musicVol = CleanVol(v);
             PlayerPrefs.SetFloat("music_vol", musicVol);
-            PlayerPrefs.Save();
+            MarkPrefsDirty(); // v0.6.47 debounced
             foreach (var l in musicVolLabels)
                 if (l != null) l.text = "音乐音量  "
                     + Mathf.RoundToInt(musicVol * 100f) + "%";
@@ -7940,7 +7992,7 @@ namespace Elandrula
         {
             sfxVol = CleanVol(v);
             PlayerPrefs.SetFloat("sfx_vol", sfxVol);
-            PlayerPrefs.Save();
+            MarkPrefsDirty(); // v0.6.47 debounced
             ApplySfxVolume();
             foreach (var l in sfxVolLabels)
                 if (l != null) l.text = "音效音量  "
@@ -8340,6 +8392,12 @@ namespace Elandrula
             // v0.3.5: scene still building under the
             // intro/black cover; nothing to simulate
             if (!bootDone) return;
+            // v0.6.47 debounced volume save;
+            // realtime so it also lands in pause
+            if (prefsSavePending
+                && Time.realtimeSinceStartup
+                    >= prefsSaveAt)
+                FlushPrefsSave();
             HandleBackKey(); // v0.6.7
             float dt = Time.deltaTime;
             UpdateRipples(dt);
