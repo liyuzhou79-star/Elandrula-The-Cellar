@@ -1042,6 +1042,42 @@ namespace Elandrula.EditorTools
                 ghostClearOk = false;
                 knobAxisOk = false;
             }
+            // v0.6.94: steady-state writes are
+            // change-only (prompt label, post
+            // values); same value never rewrites
+            bool steadyWriteOk = false;
+            try
+            {
+                var gtG = typeof(Elandrula.ElandrulaGame);
+                var rbfG = System.Reflection
+                    .BindingFlags.NonPublic
+                    | System.Reflection.BindingFlags
+                        .Static;
+                var mT = gtG.GetMethod(
+                    "TextNeedsWrite", rbfG);
+                var mV = gtG.GetMethod(
+                    "ValueNeedsWrite", rbfG);
+                bool T(string a, string b) =>
+                    (bool)mT.Invoke(null,
+                        new object[] { a, b });
+                bool V(float a, float b) =>
+                    (bool)mV.Invoke(null,
+                        new object[] { a, b });
+                steadyWriteOk = mT != null
+                    && mV != null
+                    && !T("开门", "开门")
+                    && T("开门", "关门")
+                    && T("", "正在打开地窖… ")
+                    && !V(0.42f, 0.42f)
+                    && V(0.42f, 0.43f)
+                    && !V(72f, 72f);
+                Debug.Log("[ElandrulaSmoke] "
+                    + "steadyWriteOk=" + steadyWriteOk);
+            }
+            catch
+            {
+                steadyWriteOk = false;
+            }
             bool player = GameObject.Find("Player") != null;
             bool ghost = GameObject.Find("Ghost") != null;
             bool canvas = GameObject.Find("Canvas") != null;
@@ -1078,6 +1114,8 @@ namespace Elandrula.EditorTools
                     && adoptOk && latchStepOk
                     && menuHelpOk && interactPickOk
                     && pickupSweepOk
+                    && ghostClearOk && knobAxisOk
+                    && steadyWriteOk
                     && shelfCount == 0
                     ? 0 : 2);
         }

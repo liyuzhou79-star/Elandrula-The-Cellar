@@ -510,6 +510,26 @@ namespace Elandrula
                 ? new Vector3(0f, 0f, turn)
                 : new Vector3(turn, 0f, 0f);
         }
+        // v0.6.94 audit: steady-state writes ran
+        // every frame -- RefreshInteract rewrote
+        // the same prompt label (uGUI text dirty
+        // + relayout at 144Hz standing at a
+        // door), the intro loading line rewrote
+        // its text, and vignette/chroma/FOV were
+        // assigned their already-reached target
+        // every frame (v0.6.58 change-only rule,
+        // these spots missed it). Write on
+        // change only; values/timing unchanged.
+        static bool TextNeedsWrite(string cur,
+            string next)
+        {
+            return cur != next;
+        }
+        static bool ValueNeedsWrite(float cur,
+            float next)
+        {
+            return cur != next;
+        }
         // v0.6.86 audit: v0.6.58 stopped the
         // camera rendering behind the opaque
         // menu picture / intro / boot cover,
@@ -613,7 +633,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.93";
+        const string AppVersionFallback = "0.6.94";
         static string AppVersion()
         {
             string v = Application.version;
@@ -10281,8 +10301,15 @@ namespace Elandrula
                 label = nearDoor.locked
                     ? (keysHeld > 0 ? "钥匙开门" : "锁着的")
                     : nearDoor.target > 1f ? "关门" : "开门";
-            interactBtn.gameObject.SetActive(label != null);
-            if (label != null) interactLabel.text = label;
+            // v0.6.94: change-only (see helpers)
+            if (interactBtn.gameObject.activeSelf
+                    != (label != null))
+                interactBtn.gameObject
+                    .SetActive(label != null);
+            if (label != null
+                && TextNeedsWrite(
+                    interactLabel.text, label))
+                interactLabel.text = label;
         }
 
         void OnInteract()
@@ -11370,20 +11397,28 @@ namespace Elandrula
             {
                 float vigTarget = state == State.Playing
                     ? 0.42f : 0.88f;
-                postVig.intensity.value = Mathf.MoveTowards(
+                float vigNext = Mathf.MoveTowards(
                     postVig.intensity.value, vigTarget,
                     dt * 1.2f);
+                if (ValueNeedsWrite(
+                        postVig.intensity.value,
+                        vigNext))
+                    postVig.intensity.value = vigNext;
                 // v0.6.58 audit: smoothness was
                 // assigned instantly by state while
                 // intensity eased, so the vignette
                 // shape popped on game/menu/death
                 // transitions; ease it too
-                postVig.smoothness.value =
-                    Mathf.MoveTowards(
+                float vigSmNext = Mathf.MoveTowards(
                         postVig.smoothness.value,
                         state == State.Playing
                             ? 0.55f : 0.32f,
                         dt * 0.6f);
+                if (ValueNeedsWrite(
+                        postVig.smoothness.value,
+                        vigSmNext))
+                    postVig.smoothness.value =
+                        vigSmNext;
             }
             // v0.1.7 chromatic aberration swells during a
             // look-back encounter, settles back after
@@ -11391,8 +11426,11 @@ namespace Elandrula
             {
 float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face stays clear
                 float cur = postChroma.intensity.value;
-                postChroma.intensity.value = Mathf.MoveTowards(
+                float chrNext = Mathf.MoveTowards(
                     cur, target, dt * 1.6f);
+                if (ValueNeedsWrite(cur, chrNext))
+                    postChroma.intensity.value =
+                        chrNext;
             }
             // v0.6.38 breathing zoom while she holds
             // the gaze; eases back on escape
@@ -11402,8 +11440,11 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                     ? 72f - 1.6f * (0.5f + 0.5f
                         * Mathf.Sin(Time.time * 4.5f))
                     : 72f;
-                cam.fieldOfView = Mathf.MoveTowards(
+                float fovNext = Mathf.MoveTowards(
                     cam.fieldOfView, fovT, dt * 14f);
+                if (ValueNeedsWrite(
+                        cam.fieldOfView, fovNext))
+                    cam.fieldOfView = fovNext;
             }
             // v0.6.38 escape: blood withdraws in 0.3s
             // v0.6.49 audit: winning while seen set
@@ -12131,7 +12172,13 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 float t = Time.time;
                 // v0.3.8 title flicker: brief dim dip
                 // then back, synced to far door sounds
-                if (menuTitleText != null)
+                // v0.6.94: title text hidden since
+                // v0.6.41 (words in the picture);
+                // do not write its flicker colour
+                // every menu frame
+                if (menuTitleText != null
+                    && menuTitleText.gameObject
+                        .activeSelf)
                 {
                     float fk = t < menuTitleFlickerUntil
                         ? 0.45f + 0.55f * Mathf.Abs(
@@ -14016,8 +14063,12 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                     bgFadeStart = t;
                 if (t >= 10.0f && bgFadeStart >= 0f
                     && t - bgFadeStart >= 0.30f) break;
-                loadText.text = t >= 9.70f && !bootDone
+                string loadNext = t >= 9.70f
+                        && !bootDone
                     ? "正在打开地窖… " + bootStage : "";
+                if (TextNeedsWrite(
+                        loadText.text, loadNext))
+                    loadText.text = loadNext;
                 float fadeOp = 1f - EaseInOut(Clamp01((t - 4.90f) / 1.80f));
                 float finalOp = 1f - EaseInOut(Clamp01((t - 8.20f) / 1.50f));
                 float cu = EaseInOut(Clamp01((t - 4.90f) / 1.80f));
