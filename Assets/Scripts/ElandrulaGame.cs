@@ -23,15 +23,54 @@ namespace Elandrula
     class GuardedButton : Button
     {
         Vector2 pressPos;
+        // v0.6.53 audit: a second finger on the
+        // same button overwrote pressPos, so the
+        // first finger's release distance was
+        // measured from the second finger's press
+        // and the one real click could be wrongly
+        // suppressed. Only the first pointer owns
+        // the button until it lifts.
+        int activePointer = int.MinValue;
+        protected override void OnDisable()
+        {
+            // a missed pointer-up (backgrounding,
+            // panel hidden mid-press) must not
+            // leave the button owned forever
+            activePointer = int.MinValue;
+            base.OnDisable();
+        }
+        public override void OnPointerEnter(
+            PointerEventData eventData)
+        {
+            if (activePointer != int.MinValue
+                && eventData.pointerId != activePointer)
+                return;
+            base.OnPointerEnter(eventData);
+        }
+        public override void OnPointerExit(
+            PointerEventData eventData)
+        {
+            if (activePointer != int.MinValue
+                && eventData.pointerId != activePointer)
+                return;
+            base.OnPointerExit(eventData);
+        }
         public override void OnPointerDown(
             PointerEventData eventData)
         {
+            if (activePointer != int.MinValue
+                && eventData.pointerId != activePointer)
+                return;
+            activePointer = eventData.pointerId;
             pressPos = eventData.position;
             base.OnPointerDown(eventData);
         }
         public override void OnPointerUp(
             PointerEventData eventData)
         {
+            if (eventData.pointerId != activePointer)
+                return;
+            activePointer = int.MinValue;
             if (Vector2.Distance(pressPos,
                     eventData.position) > 50f)
             {
@@ -60,6 +99,19 @@ namespace Elandrula
         ScrollRect parentScroll;
         int dragMode; // 0 undecided, 1 value, 2 scroll
         Vector2 pressPos;
+        // v0.6.53 audit: a second finger on the
+        // same slider overwrote pressPos/dragMode
+        // and its drags set the value from its own
+        // x, so the value jumped between fingers.
+        // Only the first pointer owns the slider.
+        int activePointer = int.MinValue;
+
+        protected override void OnDisable()
+        {
+            activePointer = int.MinValue;
+            dragMode = 3;
+            base.OnDisable();
+        }
 
         protected override void Awake()
         {
@@ -74,6 +126,10 @@ namespace Elandrula
                 || eventData.button
                     != PointerEventData.InputButton.Left)
                 return;
+            if (activePointer != int.MinValue
+                && eventData.pointerId != activePointer)
+                return;
+            activePointer = eventData.pointerId;
             pressPos = eventData.position;
             dragMode = 0;
             // v0.6.32 audit: Awake ran before
@@ -94,6 +150,8 @@ namespace Elandrula
         public void OnBeginDrag(
             PointerEventData eventData)
         {
+            if (eventData.pointerId != activePointer)
+                return;
             Vector2 d = eventData.position - pressPos;
             if (parentScroll != null
                 && Mathf.Abs(d.y) > Mathf.Abs(d.x))
@@ -111,6 +169,8 @@ namespace Elandrula
         public override void OnDrag(
             PointerEventData eventData)
         {
+            if (eventData.pointerId != activePointer)
+                return;
             if (dragMode == 2)
                 parentScroll.OnDrag(eventData);
             else if (dragMode == 1)
@@ -120,6 +180,8 @@ namespace Elandrula
         public void OnEndDrag(
             PointerEventData eventData)
         {
+            if (eventData.pointerId != activePointer)
+                return;
             if (dragMode == 2)
                 parentScroll.OnEndDrag(eventData);
             // v0.6.32 audit: mark drag finished (3),
@@ -133,6 +195,9 @@ namespace Elandrula
         public override void OnPointerUp(
             PointerEventData eventData)
         {
+            if (eventData.pointerId != activePointer)
+                return;
+            activePointer = int.MinValue;
             if (interactable && dragMode == 0
                 && eventData.button
                     == PointerEventData.InputButton.Left)
@@ -212,7 +277,7 @@ namespace Elandrula
         // pause / settings was hardcoded in three
         // places and could drift from the package;
         // read the package version, const fallback
-        const string AppVersionFallback = "0.6.52";
+        const string AppVersionFallback = "0.6.53";
         static string AppVersion()
         {
             string v = Application.version;
@@ -753,13 +818,41 @@ namespace Elandrula
         // released while away may never deliver Ended,
         // leaving joyRaw walking on its own /
         // lookTouchId blocking new fingers.
+        // v0.6.53 audit: clearing touch on focus
+        // loss registered still-held fingers as UI
+        // fingers, so after a screenshot / shade /
+        // background return the thumb still on the
+        // joystick or look area stayed dead until
+        // lifted and re-pressed, against the
+        // no-auto-pause resume. Remember the clear
+        // came from focus loss; on return, held
+        // fingers not on a button become adoptable
+        // again (HandleInput re-adopts by side).
+        // Button fingers stay registered, and the
+        // pause/menu/end paths re-clear on their
+        // own transitions, so nothing leaks there.
+        bool touchClearedByFocusLoss;
+        void ResumeHeldTouches()
+        {
+            if (!touchClearedByFocusLoss) return;
+            touchClearedByFocusLoss = false;
+            for (int i = 0; i < Input.touchCount; i++)
+            {
+                var ht = Input.GetTouch(i);
+                if (!TouchOverButton(ht))
+                    uiTouchIds.Remove(ht.fingerId);
+            }
+        }
+
         void OnApplicationPause(bool pausedApp)
         {
             if (pausedApp)
             {
                 ClearTouchState();
+                touchClearedByFocusLoss = true;
                 FlushPrefsSave(); // v0.6.47
             }
+            else ResumeHeldTouches();
         }
 
         // v0.6.47 audit: volume setters ran
@@ -787,7 +880,13 @@ namespace Elandrula
 
         void OnApplicationFocus(bool focused)
         {
-            if (!focused) { ClearTouchState(); return; }
+            if (!focused)
+            {
+                ClearTouchState();
+                touchClearedByFocusLoss = true;
+                return;
+            }
+            ResumeHeldTouches(); // v0.6.53
             // v0.6.14 audit: no bootDone guard; a focus
             // return during boot swallowed the re-request
             int wantFps = MaxRefreshRate();
@@ -7948,11 +8047,17 @@ namespace Elandrula
             if (state == State.Intro || startingGame
                 || restartTransition || pauseTransition)
                 return;
-            if (helpRoot != null && helpRoot.activeSelf)
-                helpRoot.SetActive(false);
-            else if (settingsRoot != null
+            // v0.6.53 audit: settingsRoot is built
+            // after helpRoot and stacks on top, so
+            // with both open (simultaneous HELP +
+            // SETTINGS taps) back must close the
+            // top page first; closing help first
+            // changed nothing on screen
+            if (settingsRoot != null
                 && settingsRoot.activeSelf)
                 settingsRoot.SetActive(false);
+            else if (helpRoot != null && helpRoot.activeSelf)
+                helpRoot.SetActive(false);
             else if (state == State.Playing && paused)
                 TogglePause();
             else if (state == State.Playing)
@@ -10088,6 +10193,20 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                             lookTouchId = t.fingerId;
                             lookSmooth = Vector2.zero;
                         }
+                        else
+                        {
+                            // v0.6.53 audit: this side's
+                            // role is already owned; the
+                            // finger used to stay
+                            // unregistered and was adopted
+                            // the frame the owner lifted,
+                            // joyRaw jumping to wherever
+                            // it happened to rest (full
+                            // backward-left from the
+                            // corner). Dead until lift,
+                            // like a button finger.
+                            uiTouchIds.Add(t.fingerId);
+                        }
                         break;
                     case TouchPhase.Moved:
                     case TouchPhase.Stationary:
@@ -10122,6 +10241,20 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                         }
                         if (t.fingerId == joyTouchId)
                         {
+                            // v0.6.53 audit: origin was
+                            // captured in pixels at Began;
+                            // a split-screen / fold /
+                            // display-size change moved
+                            // the canvas joystick but not
+                            // the origin, skewing joyRaw
+                            // until re-press. Recompute
+                            // from the current height
+                            // (radius already was).
+                            float uiScale3 =
+                                Screen.height / 1080f;
+                            joyOrigin = new Vector2(
+                                278f * uiScale3,
+                                278f * uiScale3);
                             Vector2 d = t.position - joyOrigin;
                             float radius = Mathf.Max(1f,
                                 Screen.height * 0.14f);
