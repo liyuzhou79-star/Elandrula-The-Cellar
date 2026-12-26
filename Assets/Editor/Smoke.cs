@@ -677,6 +677,79 @@ namespace Elandrula.EditorTools
                 overlayCamOk = false;
                 joyVisualOk = false;
             }
+            // v0.6.87: touch clear restores the
+            // joystick resting dim (pressed white
+            // used to survive pause/menu/new run),
+            // and GuardedButton tracks drag
+            // excursion, not just release distance
+            // (drag away and back still clicked).
+            bool joyRestOk = false;
+            bool guardedDragOk = false;
+            try
+            {
+                var gt9 = typeof(Elandrula.ElandrulaGame);
+                var rbf9 = System.Reflection
+                    .BindingFlags.NonPublic
+                    | System.Reflection.BindingFlags
+                        .Static;
+                var mR = gt9.GetMethod(
+                    "RestJoyVisual", rbf9);
+                var rb = new GameObject("SmokeJoyBase2",
+                    typeof(UnityEngine.UI.Image));
+                var rk = new GameObject("SmokeJoyKnob2",
+                    typeof(UnityEngine.UI.Image));
+                var rbi = rb.GetComponent<
+                    UnityEngine.UI.Image>();
+                var rki = rk.GetComponent<
+                    UnityEngine.UI.Image>();
+                rbi.color = Color.white;
+                rki.color = Color.white;
+                rb.SetActive(false);
+                rk.SetActive(false);
+                mR.Invoke(null,
+                    new object[] { rbi, rki });
+                joyRestOk = mR != null
+                    && rb.activeSelf && rk.activeSelf
+                    && Mathf.Abs(rbi.color.a - 0.92f)
+                        < 0.001f
+                    && Mathf.Abs(rki.color.a - 0.97f)
+                        < 0.001f;
+                Object.Destroy(rb);
+                Object.Destroy(rk);
+                foreach (var btn in Object
+                    .FindObjectsByType<
+                        UnityEngine.UI.Button>(
+                        FindObjectsInactive.Include,
+                        FindObjectsSortMode.None))
+                {
+                    var bt = btn.GetType();
+                    if (bt.Name != "GuardedButton")
+                        continue;
+                    var pf = bt.GetField("pressFar",
+                        System.Reflection.BindingFlags
+                            .NonPublic
+                        | System.Reflection.BindingFlags
+                            .Instance);
+                    var upM = bt.GetMethod("Update",
+                        System.Reflection.BindingFlags
+                            .NonPublic
+                        | System.Reflection.BindingFlags
+                            .Instance);
+                    guardedDragOk = pf != null
+                        && upM != null
+                        && upM.DeclaringType == bt;
+                    break;
+                }
+                Debug.Log("[ElandrulaSmoke] "
+                    + "joyRestOk=" + joyRestOk
+                    + " guardedDragOk="
+                    + guardedDragOk);
+            }
+            catch
+            {
+                joyRestOk = false;
+                guardedDragOk = false;
+            }
             bool player = GameObject.Find("Player") != null;
             bool ghost = GameObject.Find("Ghost") != null;
             bool canvas = GameObject.Find("Canvas") != null;
@@ -708,6 +781,7 @@ namespace Elandrula.EditorTools
                     && twitchRampOk && modelPlaceOk
                     && endAudioOk && terminalWriteOk
                     && overlayCamOk && joyVisualOk
+                    && joyRestOk && guardedDragOk
                     && shelfCount == 0
                     ? 0 : 2);
         }

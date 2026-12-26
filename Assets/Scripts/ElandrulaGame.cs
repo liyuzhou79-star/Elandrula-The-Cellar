@@ -51,6 +51,39 @@ namespace Elandrula
             suppressedClicks =
                 new System.Collections.Generic
                     .HashSet<int>();
+        // v0.6.87 audit: suppression only measured
+        // release distance from the press point, so
+        // pressing her toggle in SETTINGS, dragging
+        // to scroll the page and dragging back to
+        // the same spot before release still fired
+        // the click (scrolling toggled her; same
+        // for pause -> menu). Track the excursion:
+        // poll the owning pointer while pressed
+        // (no drag handler here, the ScrollRect
+        // still owns the drag itself) and suppress
+        // if it ever strayed past the threshold.
+        bool pressFar;
+        void Update()
+        {
+            if (activePointer == int.MinValue
+                || pressFar) return;
+            Vector2 pos;
+            if (activePointer < 0)
+                pos = Input.mousePosition;
+            else
+            {
+                pos = pressPos;
+                for (int i = 0;
+                    i < Input.touchCount; i++)
+                {
+                    var t = Input.GetTouch(i);
+                    if (t.fingerId == activePointer)
+                    { pos = t.position; break; }
+                }
+            }
+            if (Vector2.Distance(pressPos, pos) > 50f)
+                pressFar = true;
+        }
         protected override void OnDisable()
         {
             // a missed pointer-up (backgrounding,
@@ -58,6 +91,7 @@ namespace Elandrula
             // leave the button owned forever
             activePointer = int.MinValue;
             suppressedClicks.Clear();
+            pressFar = false; // v0.6.87
             base.OnDisable();
         }
         public override void OnPointerClick(
@@ -104,6 +138,7 @@ namespace Elandrula
             suppressedClicks.Remove(
                 eventData.pointerId);
             pressPos = eventData.position;
+            pressFar = false; // v0.6.87
             base.OnPointerDown(eventData);
         }
         public override void OnPointerUp(
@@ -112,7 +147,8 @@ namespace Elandrula
             if (eventData.pointerId != activePointer)
                 return;
             activePointer = int.MinValue;
-            if (Vector2.Distance(pressPos,
+            if (pressFar
+                || Vector2.Distance(pressPos,
                     eventData.position) > 50f)
                 // v0.6.79: suppress the click that
                 // follows this pointer-up (see
@@ -390,7 +426,32 @@ namespace Elandrula
         // pause / settings was hardcoded in three
         // places and could drift from the package;
         // read the package version, const fallback
-        const string AppVersionFallback = "0.6.86";
+        // v0.6.87 audit: ClearTouchState centred
+        // the knob and cleared the vectors but
+        // left the pressed all-white colours
+        // behind -- pausing / returning to menu /
+        // starting a run with the thumb still
+        // down left the joystick lit like it was
+        // still held until the next press/release
+        // cycle. Resting visual shared by Ended
+        // and touch clear.
+        static void RestJoyVisual(Image baseImg,
+            Image knobImg)
+        {
+            if (baseImg != null)
+            {
+                baseImg.gameObject.SetActive(true);
+                baseImg.color = new Color(
+                    1f, 1f, 1f, 0.92f);
+            }
+            if (knobImg != null)
+            {
+                knobImg.gameObject.SetActive(true);
+                knobImg.color = new Color(
+                    1f, 1f, 1f, 0.97f);
+            }
+        }
+        const string AppVersionFallback = "0.6.87";
         static string AppVersion()
         {
             string v = Application.version;
@@ -12021,6 +12082,7 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             if (joyKnob != null)
                 joyKnob.rectTransform.anchoredPosition =
                     new Vector2(278f, 278f);
+            RestJoyVisual(joyBase, joyKnob); // v0.6.87
         }
 
         void HandleInput(float dt)
@@ -12173,10 +12235,8 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                             joyRaw = Vector2.zero;
                             // knob springs back damped (below),
                             // not instant; visuals hide once home
-                            joyKnob.color = new Color(
-                                1f, 1f, 1f, 0.97f);
-                            joyBase.color = new Color(
-                                1f, 1f, 1f, 0.92f);
+                            RestJoyVisual(joyBase,
+                                joyKnob); // v0.6.87
                         }
                         if (t.fingerId == lookTouchId)
                         {
