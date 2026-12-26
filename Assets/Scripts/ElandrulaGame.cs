@@ -277,7 +277,7 @@ namespace Elandrula
         // pause / settings was hardcoded in three
         // places and could drift from the package;
         // read the package version, const fallback
-        const string AppVersionFallback = "0.6.72";
+        const string AppVersionFallback = "0.6.73";
         static string AppVersion()
         {
             string v = Application.version;
@@ -5523,16 +5523,29 @@ namespace Elandrula
         async System.Threading.Tasks.Task<GameObject>
             LoadTemplateRaw(string name)
         {
+            // v0.6.73 audit: the nine prop templates
+            // (~9.4MB of .bytes) never released
+            // their TextAsset or the glTFast
+            // materials replaced below -- the
+            // ghost path fixed this in v0.6.52
+            // (async load lands after boot's
+            // UnloadUnusedAssets, so the assets
+            // stayed resident all session); the
+            // prop path was missed. The exception
+            // path also left the template root
+            // behind. Release on every exit.
+            TextAsset bytes = null;
+            GameObject root = null;
             try
             {
-                var bytes = Resources.Load<TextAsset>(name);
+                bytes = Resources.Load<TextAsset>(name);
                 if (bytes == null)
                 {
                     Debug.LogError("[Elandrula] "
                         + name + " bytes missing");
                     return null;
                 }
-                var root = new GameObject(name + "Template");
+                root = new GameObject(name + "Template");
                 root.transform.SetParent(transform, false);
                 root.SetActive(false);
                 var scene = new GameObject("Scene");
@@ -5548,12 +5561,17 @@ namespace Elandrula
                     Debug.LogError("[Elandrula] "
                         + name + " glb load failed");
                     Destroy(root);
+                    Resources.UnloadAsset(bytes);
                     return null;
                 }
+                var replacedMats =
+                    new System.Collections.Generic
+                        .List<Material>(); // v0.6.73
                 foreach (var rend in scene
                     .GetComponentsInChildren<Renderer>(true))
                 {
                     var origMats = rend.sharedMaterials;
+                    replacedMats.AddRange(origMats);
                     var mats = new Material[origMats.Length];
                     for (int m = 0; m < mats.Length; m++)
                     {
@@ -5695,6 +5713,15 @@ namespace Elandrula
                     var col = rend.GetComponent<Collider>();
                     if (col != null) Destroy(col);
                 }
+                // v0.6.73: originals destroyed only
+                // after every renderer is remapped
+                // (a shared material must stay alive
+                // until the last reader); textures
+                // survive via the new materials.
+                foreach (var srcMat in replacedMats)
+                    if (srcMat != null)
+                        Destroy(srcMat);
+                Resources.UnloadAsset(bytes);
                 Debug.Log("[Elandrula] " + name
                     + " model loaded");
                 return root;
@@ -5703,6 +5730,9 @@ namespace Elandrula
             {
                 Debug.LogError("[Elandrula] " + name
                     + " load exception: " + e.Message);
+                if (root != null) Destroy(root);
+                if (bytes != null)
+                    Resources.UnloadAsset(bytes);
                 return null;
             }
         }
@@ -9635,7 +9665,17 @@ namespace Elandrula
                 // door holds a little farther / wider so
                 // the button does not flicker at edges
                 bool hold = d == lastNearDoor;
-                if (dist > (hold ? 2.65f : best)) continue;
+                // v0.6.73 audit: best doubles as the
+                // picked door's distance; using it as
+                // the admission limit let a hold door
+                // at up to 2.65m raise the bar, so a
+                // plain door beyond the 2.3m design
+                // range (but nearer than the hold
+                // door) stole the prompt and opened
+                // from over-range. Admission is a
+                // fixed per-door limit; best only
+                // picks the nearest admitted door.
+                if (dist > (hold ? 2.65f : 2.3f)) continue;
                 Vector3 to = d.pos - p; to.y = 0f;
                 if (dist > 1.1f
                     && Vector3.Angle(fwd, to)
