@@ -2847,6 +2847,59 @@ namespace Elandrula.EditorTools
             {
                 menuDeadOk = false;
             }
+            // v0.6.130: flashlight model quota
+            // recovered; bytes ship in Resources,
+            // held root carries Model/Fallback
+            // holders, dead ScreamStarts/drainPts
+            // stay gone. (Async clone may land
+            // after this check; holders + bytes
+            // are the deterministic part.)
+            bool flashModelOk = false;
+            try
+            {
+                var gtF = typeof(
+                    Elandrula.ElandrulaGame);
+                var bfF = System.Reflection
+                    .BindingFlags.NonPublic
+                    | System.Reflection.BindingFlags
+                        .Instance
+                    | System.Reflection.BindingFlags
+                        .Static;
+                var heldF = GameObject.Find(
+                    "HeldFlashlight");
+                if (heldF == null)
+                    foreach (var goF in Object
+                        .FindObjectsByType<GameObject>(
+                            FindObjectsInactive.Include,
+                            FindObjectsSortMode.None))
+                        if (goF.name
+                            == "HeldFlashlight")
+                        { heldF = goF; break; }
+                flashModelOk =
+                    Resources.Load<TextAsset>(
+                        "Flashlight") != null
+                    && gtF.GetField("ScreamStarts",
+                        bfF) == null
+                    && gtF.GetField("drainPts",
+                        bfF) == null
+                    && gtF.GetField(
+                        "flashModelLoaded",
+                        bfF) != null
+                    && heldF != null
+                    && heldF.transform.Find("Model")
+                        != null
+                    && heldF.transform
+                        .Find("Fallback") != null
+                    && heldF.transform
+                        .Find("HeldLens") != null;
+                Debug.Log("[ElandrulaSmoke] "
+                    + "flashModelOk="
+                    + flashModelOk);
+            }
+            catch
+            {
+                flashModelOk = false;
+            }
             bool player = GameObject.Find("Player") != null;
             // v0.6.95: she is inactive in the menu
             // by design (picture menu); Find
@@ -2940,6 +2993,7 @@ namespace Elandrula.EditorTools
                     && rippleDeadOk
                     && navEventsOk
                     && menuDeadOk
+                    && flashModelOk
                     && shelfCount == 0
                     ? 0 : 2);
         }

@@ -1507,7 +1507,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.129";
+        const string AppVersionFallback = "0.6.130";
         static string AppVersion()
         {
             string v = Application.version;
@@ -1669,8 +1669,10 @@ namespace Elandrula
         // (0.275/1.420/1.110s to end); rotation
         // never seeks inside one shared clip
         AudioClip[] screamClips;
-        static readonly float[] ScreamStarts =
-            { 0.275f, 1.420f, 1.110f };
+        // v0.6.130 audit: ScreamStarts removed;
+        // the three screams are pre-cut files
+        // since v0.6.37 and nothing ever read
+        // the shared-clip seek offsets.
         static readonly float[] SighChoices =
             { 70f, 80f, 85f, 90f, 95f };
         int screamSegIdx = -1;
@@ -1729,6 +1731,13 @@ namespace Elandrula
         // lower-right, lens syncs with switch
         Transform heldFlashT;
         Material heldLensMat;
+        // v0.6.130: generated flashlight model
+        // (quota recovered) lands in the Model
+        // holder; geometry tube/head/rings move
+        // under Fallback and hide only when the
+        // model really lands. Lens disc stays.
+        Transform heldLensT;
+        bool flashModelLoaded;
         Vector2 flashSway, flashSwayVel;
         // v0.2.9 fake volumetric beam cone + door
         // spill: single additive cone, raycast-truncated
@@ -1913,8 +1922,9 @@ namespace Elandrula
         AudioLowPassFilter eventLP, stepLP;
         readonly List<AudioLowPassFilter> dripLPs =
             new List<AudioLowPassFilter>();
-        readonly List<Vector3> drainPts =
-            new List<Vector3>();
+        // v0.6.130 audit: drainPts removed; it
+        // was never populated, so the footstep
+        // grate verdict below was always false.
         // v0.3.2 player body sounds + per-run soundscape
         // seed: cloth rustle on steps / fast head turns,
         // panting after a sprint stop, stillness makes
@@ -7136,6 +7146,89 @@ namespace Elandrula
             // nobody catches it). Bail out after
             // every await if this scene is gone;
             // the new scene runs its own load.
+            // v0.6.130: held flashlight model.
+            // Hunyuan quota recovered this round;
+            // the geometry tube was only the
+            // no-quota fallback. Raw model: long
+            // axis X, head at -X (radius profile
+            // 0.293 head / 0.187 tail), switch
+            // bump +Y. glTFast mirrors X, so the
+            // head arrives at +X; yaw -90 puts
+            // the head toward +Z, switch up.
+            // Target length 0.20m (geometry was
+            // ~0.19m), centred on the held root;
+            // position/sway/lens sync untouched.
+            // Hide the geometry only when the
+            // clone really lands; the lens disc
+            // stays and shrinks onto the model
+            // head face so switch glow still
+            // reads. Load failure keeps the
+            // geometry fallback exactly. Loaded
+            // first: it is in the player's hand
+            // from the first frame, books/keys
+            // are out in the cellar.
+            var flashTmpl = await LoadTemplateRaw(
+                "Flashlight");
+            if (this == null) return;
+            // LoadBookKeyModels starts in
+            // BuildHouse, one boot stage before
+            // BuildPlayer builds the held root;
+            // loading first must not race it.
+            for (int w = 0; w < 600
+                && heldFlashT == null; w++)
+            {
+                await System.Threading.Tasks
+                    .Task.Yield();
+                if (this == null) return;
+            }
+            if (flashTmpl != null
+                && heldFlashT != null)
+            {
+                var holderF = heldFlashT.Find("Model");
+                var sceneF = flashTmpl.transform
+                    .Find("Scene");
+                if (holderF != null && sceneF != null)
+                {
+                    var bf = BoundsOf(
+                        sceneF.gameObject);
+                    if (bf.size.x > 0.01f)
+                    {
+                        float scF = 0.20f / bf.size.x;
+                        var cloneF = PlaceModelClone(
+                            flashTmpl, holderF,
+                            new Vector3(scF, scF, scF),
+                            bf.center, Vector3.zero);
+                        if (cloneF != null)
+                        {
+                            cloneF.transform
+                                .localRotation =
+                                Quaternion.Euler(
+                                    0f, -90f, 0f);
+                            foreach (var rendF in cloneF
+                                .GetComponentsInChildren
+                                    <Renderer>(true))
+                                rendF.shadowCastingMode =
+                                    ShadowCastingMode.Off;
+                            var fbF = heldFlashT
+                                .Find("Fallback");
+                            if (fbF != null)
+                                fbF.gameObject
+                                    .SetActive(false);
+                            if (heldLensT != null)
+                            {
+                                heldLensT.localPosition =
+                                    new Vector3(
+                                        0f, 0f, 0.101f);
+                                heldLensT.localScale =
+                                    new Vector3(
+                                        0.024f, 0.004f,
+                                        0.024f);
+                            }
+                            flashModelLoaded = true;
+                        }
+                    }
+                }
+            }
             var bookEye = await LoadTemplateRaw(
                 "BookEye");
             if (this == null) return;
@@ -7451,6 +7544,12 @@ namespace Elandrula
                 new Vector3(0.19f, -0.19f, 0.34f); // v0.6.4 shorter/thinner
             heldFlashT.localRotation =
                 Quaternion.Euler(4f, -6f, 0f);
+            var modelHolder = new GameObject("Model");
+            modelHolder.transform.SetParent(
+                heldFlashT, false);
+            var fallback = new GameObject("Fallback");
+            fallback.transform.SetParent(
+                heldFlashT, false);
             // v0.6.71 effects: own tube material
             // (was the shared door-iron PBR at
             // metallic 1, read as white plastic
@@ -7467,7 +7566,8 @@ namespace Elandrula
             var tube = GameObject.CreatePrimitive(
                 PrimitiveType.Cylinder);
             tube.name = "HeldTube";
-            tube.transform.SetParent(heldFlashT, false);
+            tube.transform.SetParent(
+                fallback.transform, false);
             tube.transform.localPosition =
                 new Vector3(0f, 0f, -0.015f);
             tube.transform.localRotation =
@@ -7478,7 +7578,8 @@ namespace Elandrula
             var head = GameObject.CreatePrimitive(
                 PrimitiveType.Cylinder);
             head.name = "HeldHead";
-            head.transform.SetParent(heldFlashT, false);
+            head.transform.SetParent(
+                fallback.transform, false);
             head.transform.localPosition =
                 new Vector3(0f, 0f, 0.065f);
             head.transform.localRotation =
@@ -7492,7 +7593,8 @@ namespace Elandrula
                 var ring = GameObject.CreatePrimitive(
                     PrimitiveType.Cylinder);
                 ring.name = "HeldRing";
-                ring.transform.SetParent(heldFlashT, false);
+                ring.transform.SetParent(
+                    fallback.transform, false);
                 ring.transform.localPosition =
                     new Vector3(0f, 0f, gz);
                 ring.transform.localRotation =
@@ -7526,6 +7628,7 @@ namespace Elandrula
             var lens = GameObject.CreatePrimitive(
                 PrimitiveType.Cylinder);
             lens.name = "HeldLens";
+            heldLensT = lens.transform;
             lens.transform.SetParent(heldFlashT, false);
             lens.transform.localPosition =
                 new Vector3(0f, 0f, 0.094f);
@@ -13518,30 +13621,19 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                         // rings metallic, wooden door
                         // threshold thuds woody, puddle
                         // stays dull/heavy (v0.1.6)
-                        bool grate = false, thresh = false;
+                        bool thresh = false;
                         if (!wet)
                         {
-                            foreach (var dp in drainPts)
+                            foreach (var dr in doors)
                             {
-                                float dx = dp.x
+                                float dx = dr.pos.x
                                     - playerT.position.x;
-                                float dz = dp.z
+                                float dz = dr.pos.z
                                     - playerT.position.z;
                                 if (dx * dx + dz * dz
-                                    < 0.3f)
-                                { grate = true; break; }
+                                    < 0.64f)
+                                { thresh = true; break; }
                             }
-                            if (!grate)
-                                foreach (var dr in doors)
-                                {
-                                    float dx = dr.pos.x
-                                        - playerT.position.x;
-                                    float dz = dr.pos.z
-                                        - playerT.position.z;
-                                    if (dx * dx + dz * dz
-                                        < 0.64f)
-                                    { thresh = true; break; }
-                                }
                         }
                         if (stepLP != null)
                             stepLP.cutoffFrequency = wet
@@ -13550,9 +13642,6 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                         stepSrc.pitch = wet
                             ? UnityEngine.Random.Range(
                                 0.68f, 0.78f)
-                            : grate
-                                ? UnityEngine.Random.Range(
-                                    1.15f, 1.3f)
                             : thresh
                                 ? UnityEngine.Random.Range(
                                     0.62f, 0.72f)
@@ -13607,10 +13696,10 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                                 creakWoodClip,
                                 sprint ? 0.075f : 0.045f);
                         }
-                        if (grate && flashClip != null)
-                            PlaySfx(flashClip, 0.07f,
-                                UnityEngine.Random.Range(
-                                    1.8f, 2.1f));
+                        // v0.6.130: grate metallic ring
+                        // removed with drainPts (never
+                        // fired; Random inside it was
+                        // never consumed either)
                     }
                 }
             }
