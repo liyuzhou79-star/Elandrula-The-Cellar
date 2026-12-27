@@ -45,6 +45,9 @@
 [AGPL-3.0](LICENSE)。游戏素材归各自作者所有，以 CC0 为主，
 完整致谢见 [ATTRIBUTION.md](ATTRIBUTION.md)。
 
+本游戏按 AGPL-3.0 开源，改了就得开源，不许闭源。玩得开心的话，
+请作者喝杯奶茶；被吓到的话，那是应该的。
+
 <p align="center">
   <img src="docs/tuxun-fullname.svg" width="120" alt="Tuxun">
 </p>

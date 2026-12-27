@@ -47,6 +47,10 @@ not redistributed in this repository; they are listed in
 [AGPL-3.0](LICENSE). Game assets belong to their respective authors,
 mostly CC0 — full credits in [ATTRIBUTION.md](ATTRIBUTION.md).
 
+This game is open source under AGPL-3.0. If you modify it, your version
+must stay open source too — no closed-source forks. If you enjoyed it,
+buy the author a milk tea. If it scared you, that was the point.
+
 <p align="center">
   <img src="docs/tuxun-fullname.svg" width="120" alt="Tuxun">
 </p>
