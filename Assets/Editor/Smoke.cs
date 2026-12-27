@@ -2248,6 +2248,49 @@ namespace Elandrula.EditorTools
             {
                 stepAudioOk = false;
             }
+            // v0.6.117: scroll ownership
+            // verdict -- begin accepts with no
+            // owner or the owner itself, drag/
+            // end accept only the owner, so a
+            // second finger cannot jump or end
+            // the first finger's scroll drag
+            bool scrollGuardOk = false;
+            try
+            {
+                var gtG = typeof(Elandrula.ElandrulaGame);
+                var mBegin = gtG.GetMethod(
+                    "ScrollBeginAccepted",
+                    System.Reflection.BindingFlags
+                        .NonPublic
+                    | System.Reflection.BindingFlags
+                        .Static);
+                var mDrag = gtG.GetMethod(
+                    "ScrollDragAccepted",
+                    System.Reflection.BindingFlags
+                        .NonPublic
+                    | System.Reflection.BindingFlags
+                        .Static);
+                bool B(int a, int id) =>
+                    mBegin != null && (bool)mBegin.Invoke(
+                        null, new object[] { a, id });
+                bool D(int a, int id) =>
+                    mDrag != null && (bool)mDrag.Invoke(
+                        null, new object[] { a, id });
+                int none = int.MinValue;
+                scrollGuardOk = mBegin != null
+                    && mDrag != null
+                    && B(none, 0) && B(0, 0)
+                    && !B(0, 1) && !B(1, 0)
+                    && D(0, 0) && D(1, 1)
+                    && !D(0, 1) && !D(none, 0)
+                    && !D(none, 1);
+                Debug.Log("[ElandrulaSmoke] "
+                    + "scrollGuardOk=" + scrollGuardOk);
+            }
+            catch
+            {
+                scrollGuardOk = false;
+            }
             bool player = GameObject.Find("Player") != null;
             // v0.6.95: she is inactive in the menu
             // by design (picture menu); Find
@@ -2328,6 +2371,7 @@ namespace Elandrula.EditorTools
                     && introMusicOk
                     && doorSettledOk
                     && stepAudioOk
+                    && scrollGuardOk
                     && shelfCount == 0
                     ? 0 : 2);
         }

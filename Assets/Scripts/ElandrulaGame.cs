@@ -467,6 +467,107 @@ namespace Elandrula
         }
     }
 
+    // v0.6.117 audit: ScrollRect itself has
+    // no pointer ownership (uGUI source: no
+    // pointerId anywhere in OnBeginDrag /
+    // OnDrag / OnEndDrag), unlike the guarded
+    // buttons and sliders inside it. A second
+    // finger dragging HELP / SETTINGS /
+    // PAUSED overwrote the drag start, so the
+    // content jumped to the second finger's
+    // frame, and lifting that finger ended
+    // the drag while the first was still
+    // down. Its press also zeroed the glide
+    // velocity mid-drag. First pointer owns
+    // the scroll until it lifts, exactly
+    // like GuardedButton / the slider; the
+    // slider's forwarded vertical drags carry
+    // the owning pointer id, so they pass.
+    // Backgrounding mid-drag lifted in the
+    // background never delivers OnEndDrag
+    // (same family as v0.6.111): on focus
+    // regain, end a drag whose owner is gone.
+    class GuardedScrollRect : ScrollRect
+    {
+        int activePointer = int.MinValue;
+        float staleCheckAt = -1f;
+        void OnApplicationFocus(bool hasFocus)
+        {
+            if (hasFocus
+                && activePointer != int.MinValue)
+                staleCheckAt =
+                    Time.realtimeSinceStartup + 0.2f;
+        }
+        void OnApplicationPause(bool pausedApp)
+        {
+            if (!pausedApp
+                && activePointer != int.MinValue)
+                staleCheckAt =
+                    Time.realtimeSinceStartup + 0.2f;
+        }
+        void Update()
+        {
+            if (staleCheckAt < 0f
+                || Time.realtimeSinceStartup
+                    < staleCheckAt)
+                return;
+            staleCheckAt = -1f;
+            if (!ElandrulaGame.PointerOwnerGoneNow(
+                    activePointer))
+                return;
+            if (EventSystem.current != null)
+                base.OnEndDrag(
+                    new PointerEventData(
+                        EventSystem.current)
+                    { pointerId = activePointer });
+            activePointer = int.MinValue;
+        }
+        protected override void OnDisable()
+        {
+            activePointer = int.MinValue;
+            staleCheckAt = -1f;
+            base.OnDisable();
+        }
+        public override void OnInitializePotentialDrag(
+            PointerEventData eventData)
+        {
+            if (!ElandrulaGame.ScrollBeginAccepted(
+                    activePointer,
+                    eventData.pointerId))
+                return;
+            base.OnInitializePotentialDrag(eventData);
+        }
+        public override void OnBeginDrag(
+            PointerEventData eventData)
+        {
+            if (!ElandrulaGame.ScrollBeginAccepted(
+                    activePointer,
+                    eventData.pointerId))
+                return;
+            activePointer = eventData.pointerId;
+            base.OnBeginDrag(eventData);
+        }
+        public override void OnDrag(
+            PointerEventData eventData)
+        {
+            if (!ElandrulaGame.ScrollDragAccepted(
+                    activePointer,
+                    eventData.pointerId))
+                return;
+            base.OnDrag(eventData);
+        }
+        public override void OnEndDrag(
+            PointerEventData eventData)
+        {
+            if (!ElandrulaGame.ScrollDragAccepted(
+                    activePointer,
+                    eventData.pointerId))
+                return;
+            activePointer = int.MinValue;
+            base.OnEndDrag(eventData);
+        }
+    }
+
     // v0.1.0: look-back mode as a standalone pure horror game.
     // She does not patrol. She only appears behind you.
     // House, UI and encounter are built in code; textures, audio,
@@ -635,6 +736,28 @@ namespace Elandrula
                     == activePointer)
                     return false;
             return true;
+        }
+        // v0.6.117 audit: scroll ownership
+        // verdicts (see GuardedScrollRect).
+        // Begin/initialize accept when nobody
+        // owns the scroll or the owner itself
+        // re-enters; drag/end accept only the
+        // owner, so a rejected second finger
+        // cannot move or end the first
+        // finger's drag, and its leftover drag
+        // events after the owner lifts do not
+        // resurrect a drag nobody began.
+        internal static bool ScrollBeginAccepted(
+            int activePointer, int pointerId)
+        {
+            return activePointer == int.MinValue
+                || activePointer == pointerId;
+        }
+        internal static bool ScrollDragAccepted(
+            int activePointer, int pointerId)
+        {
+            return activePointer != int.MinValue
+                && activePointer == pointerId;
         }
         // v0.6.88 audit: seen veins pulse at
         // alpha 0.92 x (0.82..1.0), but escape
@@ -1382,7 +1505,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.116";
+        const string AppVersionFallback = "0.6.117";
         static string AppVersion()
         {
             string v = Application.version;
@@ -9904,7 +10027,8 @@ namespace Elandrula
             // reachable to the bottom on small screens)
             var helpScroll = new GameObject("HelpScroll",
                 typeof(RectTransform), typeof(Image),
-                typeof(RectMask2D), typeof(ScrollRect));
+                typeof(RectMask2D),
+                typeof(GuardedScrollRect));
             helpScroll.transform.SetParent(helpRoot.transform,
                 false);
             var hsrt = helpScroll.GetComponent<RectTransform>();
@@ -10080,7 +10204,8 @@ namespace Elandrula
             // so overflow still scrolls to the bottom
             var pauseScroll = new GameObject("PauseScroll",
                 typeof(RectTransform), typeof(Image),
-                typeof(RectMask2D), typeof(ScrollRect));
+                typeof(RectMask2D),
+                typeof(GuardedScrollRect));
             pauseScroll.transform.SetParent(
                 pauseRoot.transform, false);
             var psrt = pauseScroll.GetComponent<RectTransform>();
@@ -10163,7 +10288,8 @@ namespace Elandrula
             strt.sizeDelta = new Vector2(900f, 130f);
             var setScroll = new GameObject("SettingsScroll",
                 typeof(RectTransform), typeof(Image),
-                typeof(RectMask2D), typeof(ScrollRect));
+                typeof(RectMask2D),
+                typeof(GuardedScrollRect));
             setScroll.transform.SetParent(
                 settingsRoot.transform, false);
             var ssrt = setScroll.GetComponent<RectTransform>();
