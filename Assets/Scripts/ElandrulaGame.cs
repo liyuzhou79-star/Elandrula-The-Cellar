@@ -1505,7 +1505,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.122";
+        const string AppVersionFallback = "0.6.123";
         static string AppVersion()
         {
             string v = Application.version;
@@ -1633,7 +1633,13 @@ namespace Elandrula
         AudioSource musicLowSrc, omenSrc;
         AudioReverbFilter screamReverb;
         float musicDepth, musicGapUntil;
-        AudioClip signatureClip, thudClip, pickupClip, doorClip, creakClip,
+        // v0.6.123 audit: signatureClip /
+        // pickupClip were loaded every boot
+        // and read nowhere (scream moved to
+        // the Breviceps segments, pickup to
+        // sfx-book/sfx-key); loads removed,
+        // files stay in Resources.
+        AudioClip thudClip, doorClip, creakClip,
             flashClip, heartClip;
         // v0.6.34 user-picked sounds, one by one:
         // Breviceps scream (CC0) in three start
@@ -1900,7 +1906,11 @@ namespace Elandrula
         // v0.6.55 audit: long-session float phase
         // precision (see Update): accumulated and
         // wrapped instead of Sin(Time.time * big)
-        float keyAngle, shakePhase, menuTwPhase;
+        // v0.6.123 audit: keyAngle phase had
+        // no reader since keys stopped
+        // spinning (v0.6.62 wall-hung); the
+        // per-frame accumulate is gone.
+        float shakePhase, menuTwPhase;
         float slowPhase = -1f; // v0.6.106
         // v0.6.1 PLAY fade: menu sound bed ducks
         // with the black fade, restores on fade-in
@@ -2833,6 +2843,12 @@ namespace Elandrula
                 {
                     var mf = go.GetComponent<MeshFilter>();
                     var mesh = Instantiate(mf.sharedMesh);
+                    // v0.6.123 audit: mark the clone
+                    // so MergeAtmosphere can free it
+                    // when the piece retires into a
+                    // merged group (shared primitive
+                    // meshes carry no such mark)
+                    mesh.name = "TiledClone";
                     var uvs = mesh.uv;
                     for (int i = 0; i < uvs.Length; i++)
                         uvs[i] = new Vector2(
@@ -6476,7 +6492,29 @@ namespace Elandrula
                     // into the merged mesh
                     if (r.GetComponent<Collider>()
                         != null)
+                    {
                         r.enabled = false;
+                        // v0.6.123 audit: the retired
+                        // piece's MeshFilter still
+                        // pointed at its Box UV clone,
+                        // so hundreds of dead clones
+                        // stayed resident all session
+                        // next to the merged copy.
+                        // Free marked clones only;
+                        // shared primitives and the
+                        // collider itself stay.
+                        var rmf = r.GetComponent<
+                            MeshFilter>();
+                        if (rmf != null
+                            && rmf.sharedMesh != null
+                            && rmf.sharedMesh.name
+                                == "TiledClone")
+                        {
+                            var dead = rmf.sharedMesh;
+                            rmf.sharedMesh = null;
+                            Destroy(dead);
+                        }
+                    }
                     else Destroy(r.gameObject);
                 }
             }
@@ -8421,10 +8459,7 @@ namespace Elandrula
 
         void BuildAudio()
         {
-            signatureClip = Resources.Load<AudioClip>(
-                "Audio/ghost-signature");
             thudClip = Resources.Load<AudioClip>("Audio/low-thud");
-            pickupClip = Resources.Load<AudioClip>("Audio/pickup");
             doorClip = Resources.Load<AudioClip>("Audio/door-open");
             creakClip = Resources.Load<AudioClip>("Audio/door-creak");
             flashClip = Resources.Load<AudioClip>(
@@ -11955,7 +11990,7 @@ namespace Elandrula
                 if (fk2 >= 1f)
                 { screamSrc.Stop(); lbFade = -1f; }
             }
-            // v0.6.55 audit: key spin / door shake /
+            // v0.6.55 audit: door shake /
             // title flicker / menu-head twitch read
             // Sin(Time.time * 55..70); after hours
             // (menu left overnight) the float
@@ -11964,8 +11999,6 @@ namespace Elandrula
             // scaled dt freezes in pause exactly
             // like Time.time did. 20pi keeps both
             // sin(x) and sin(2.7x) continuous.
-            keyAngle = Mathf.Repeat(
-                keyAngle + dt * 70f, 360f);
             shakePhase = Mathf.Repeat(
                 shakePhase + dt * 55f,
                 Mathf.PI * 2f);

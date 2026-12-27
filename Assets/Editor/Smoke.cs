@@ -2501,6 +2501,56 @@ namespace Elandrula.EditorTools
             {
                 wordGuardOk = false;
             }
+            // v0.6.123: retired merged pieces
+            // (renderer off, collider kept)
+            // must not still point at their
+            // Box UV clone -- hundreds of dead
+            // TiledClone meshes stayed resident
+            // next to the merged copy. Dead
+            // boot loads / dead phase fields
+            // (signatureClip, pickupClip,
+            // keyAngle) must stay gone.
+            bool retiredCloneOk = false;
+            try
+            {
+                int retiredClones = 0;
+                foreach (var rend in Object
+                    .FindObjectsByType<MeshRenderer>(
+                        FindObjectsInactive.Include,
+                        FindObjectsSortMode.None))
+                {
+                    if (rend.enabled) continue;
+                    var mf2 = rend.GetComponent<
+                        MeshFilter>();
+                    if (mf2 != null
+                        && mf2.sharedMesh != null
+                        && mf2.sharedMesh.name
+                            == "TiledClone")
+                        retiredClones++;
+                }
+                var gtR = typeof(
+                    Elandrula.ElandrulaGame);
+                var bfR = System.Reflection
+                    .BindingFlags.NonPublic
+                    | System.Reflection.BindingFlags
+                        .Instance;
+                retiredCloneOk = retiredClones == 0
+                    && gtR.GetField("signatureClip",
+                        bfR) == null
+                    && gtR.GetField("pickupClip",
+                        bfR) == null
+                    && gtR.GetField("keyAngle",
+                        bfR) == null;
+                Debug.Log("[ElandrulaSmoke] "
+                    + "retiredCloneOk="
+                    + retiredCloneOk
+                    + " retiredClones="
+                    + retiredClones);
+            }
+            catch
+            {
+                retiredCloneOk = false;
+            }
             bool player = GameObject.Find("Player") != null;
             // v0.6.95: she is inactive in the menu
             // by design (picture menu); Find
@@ -2587,6 +2637,7 @@ namespace Elandrula.EditorTools
                     && deadSimOk
                     && flashDeadOk
                     && wordGuardOk
+                    && retiredCloneOk
                     && shelfCount == 0
                     ? 0 : 2);
         }
