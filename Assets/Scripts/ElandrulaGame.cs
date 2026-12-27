@@ -2004,6 +2004,39 @@ namespace Elandrula
         {
             return !restarting;
         }
+        // v0.6.161 audit: the HUD layer had
+        // the same hole v0.6.158/159 closed
+        // on the menu and pause layers.
+        // StartGameNow activates the HUD at
+        // the end of the PLAY fade-out and
+        // the black sheet then fades in over
+        // 0.6s (raycastTarget=false, so it
+        // never blocks taps); startingGame
+        // holds for the whole fade and the
+        // back key is explicitly ignored in
+        // it, but the flashlight / interact
+        // buttons (and the E/F keys sharing
+        // their callbacks) were unguarded.
+        // A blind tap on the flashlight spot
+        // in the first, still-black half of
+        // the fade flipped the lamp with its
+        // label and beam unseen, so the run
+        // started lit/dark opposite to what
+        // the player believed; a blind
+        // interact after adopted-joystick
+        // movement toggled or rattled a door
+        // with its prompt unseen. The gear
+        // is not in this family: the pause
+        // page appears instantly solid, its
+        // feedback is visible at once, and
+        // pausing during the fade-in is an
+        // accepted path. Normal play after
+        // the fade is value-identical.
+        static bool HudControlAllowed(
+            bool starting)
+        {
+            return !starting;
+        }
         // v0.6.86 audit: a joystick finger
         // that began during the PLAY fade /
         // focus loss and was adopted in game
@@ -2057,7 +2090,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.160";
+        const string AppVersionFallback = "0.6.161";
         static string AppVersion()
         {
             string v = Application.version;
@@ -11398,6 +11431,11 @@ namespace Elandrula
 
         void ToggleFlash()
         {
+            // v0.6.161: blind tap under the
+            // PLAY fade-in sheet must not flip
+            // the lamp (see HudControlAllowed)
+            if (!HudControlAllowed(startingGame))
+                return;
             flashOn = !flashOn;
             RefreshFlashButton(); // v0.6.30
             // v0.4.8 filament: cooling afterglow
@@ -11859,6 +11897,12 @@ namespace Elandrula
 
         void OnInteract()
         {
+            // v0.6.161: blind tap under the
+            // PLAY fade-in sheet must not work
+            // a door unseen (see
+            // HudControlAllowed)
+            if (!HudControlAllowed(startingGame))
+                return;
             if (state != State.Playing || paused) return;
             if (nearDoor == null) return;
             // v0.6.76 user device: the exit door

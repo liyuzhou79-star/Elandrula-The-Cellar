@@ -1729,6 +1729,7 @@ namespace Elandrula.EditorTools
             bool menuTapOk = false; // v0.6.158
             bool pauseLeaveOk = false; // v0.6.159
             bool rawTableDeadOk = false; // v0.6.160
+            bool hudFadeOk = false; // v0.6.161
             try
             {
                 var gtR = typeof(Elandrula.ElandrulaGame);
@@ -2260,6 +2261,32 @@ namespace Elandrula.EditorTools
                 Debug.Log("[ElandrulaSmoke] "
                     + "pauseLeaveOk="
                     + pauseLeaveOk);
+                // v0.6.161: HUD flashlight /
+                // interact are dead under the
+                // PLAY fade-in sheet, alive in
+                // normal play (see
+                // HudControlAllowed); verdict
+                // table plus both callbacks
+                // guarded in source.
+                var mHud = gtR.GetMethod(
+                    "HudControlAllowed",
+                    System.Reflection.BindingFlags
+                        .NonPublic
+                    | System.Reflection.BindingFlags
+                        .Static);
+                bool HC(bool a) =>
+                    mHud != null
+                    && (bool)mHud.Invoke(null,
+                        new object[] { a });
+                int hudGuards = bootSrc.Split(
+                    new[] { "HudControlAllowed(" },
+                    System.StringSplitOptions
+                        .None).Length - 1;
+                hudFadeOk = mHud != null
+                    && HC(false) && !HC(true)
+                    && hudGuards >= 3;
+                Debug.Log("[ElandrulaSmoke] "
+                    + "hudFadeOk=" + hudFadeOk);
                 // v0.6.160: the four Raw tables
                 // only feed the scaled copies at
                 // static init and IntroBoxes is
@@ -2525,6 +2552,7 @@ namespace Elandrula.EditorTools
                 fallbackDeadOk = false;
                 menuTapOk = false;
                 pauseLeaveOk = false;
+                hudFadeOk = false;
             }
             // v0.6.106: slow sines ride one
             // wrapped phase (period 200pi; every
@@ -4151,6 +4179,7 @@ namespace Elandrula.EditorTools
                     && menuTapOk
                     && pauseLeaveOk
                     && rawTableDeadOk
+                    && hudFadeOk
                     && slowPhaseOk
                     && steadyTransformOk
                     && lockGuardOk
