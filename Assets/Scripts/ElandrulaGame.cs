@@ -2172,7 +2172,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.165";
+        const string AppVersionFallback = "0.6.166";
         static string AppVersion()
         {
             string v = Application.version;
@@ -2576,7 +2576,21 @@ namespace Elandrula
         int hardwareCount; // v0.4.4 door hardware
         AudioSource eventSrc;
         float nextEventAt = 12f;
-        int lastStep = -1;
+        // v0.6.166 audit: the footstep pick
+        // never repeats the previous clip
+        // (idx == lastStep bumps to the next),
+        // but as an instance field the
+        // death/win Restart route (scene
+        // reload) reset it to -1, so the
+        // first step of the next run could
+        // repeat the last step clip of the
+        // run before (same foot pitch too)
+        // while the pause-to-menu route kept
+        // the guard. Static like
+        // screamSegIdx/flashOn: survives the
+        // reload, cold start still starts
+        // unguarded, never persisted.
+        static int lastStep = -1;
         // v0.1.8 audio depth: space reverb, 3D drips,
         // breath, distant rumble/wood events
         AudioClip dripOneClip, rumbleClip, creakWoodClip;

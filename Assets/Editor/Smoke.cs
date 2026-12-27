@@ -1733,6 +1733,7 @@ namespace Elandrula.EditorTools
             bool coverClickOk = false; // v0.6.162
             bool fpsWindowOk = false; // v0.6.163
             bool screamSegOk = false; // v0.6.165
+            bool stepAntiRepeatOk = false; // v0.6.166
             try
             {
                 var gtR = typeof(Elandrula.ElandrulaGame);
@@ -2354,6 +2355,19 @@ namespace Elandrula.EditorTools
                 Debug.Log("[ElandrulaSmoke] "
                     + "screamSegOk="
                     + screamSegOk);
+                // v0.6.166: footstep anti-repeat
+                // index must stay static so the
+                // Restart scene reload keeps
+                // the no-repeat guard like the
+                // menu route
+                var fStep = gtR.GetField(
+                    "lastStep", rbfR);
+                stepAntiRepeatOk = fStep != null
+                    && fStep.IsStatic
+                    && fStep.GetValue(null) is int;
+                Debug.Log("[ElandrulaSmoke] "
+                    + "stepAntiRepeatOk="
+                    + stepAntiRepeatOk);
                 // v0.6.160: the four Raw tables
                 // only feed the scaled copies at
                 // static init and IntroBoxes is
@@ -2623,6 +2637,7 @@ namespace Elandrula.EditorTools
                 coverClickOk = false;
                 fpsWindowOk = false;
                 screamSegOk = false;
+                stepAntiRepeatOk = false;
             }
             // v0.6.106: slow sines ride one
             // wrapped phase (period 200pi; every
@@ -4273,6 +4288,7 @@ namespace Elandrula.EditorTools
                     && coverClickOk
                     && fpsWindowOk
                     && screamSegOk
+                    && stepAntiRepeatOk
                     && slowPhaseOk
                     && steadyTransformOk
                     && lockGuardOk
