@@ -692,18 +692,20 @@ namespace Elandrula
                         out local))
                 return;
             float w = rt.rect.width;
-            if (w <= 0f) return;
-            // v0.6.32 audit: map by handle-centre
-            // travel (HandleArea inset 24 + handle
-            // half-width 24), not full width, so a
-            // tap on the handle centre keeps the
-            // value instead of shifting it ~0.06
-            float inset = 48f;
-            float travel = w - inset * 2f;
-            if (travel <= 0f) return;
-            value = Mathf.Clamp01(
-                (local.x - rt.rect.xMin - inset)
-                / travel);
+            // v0.6.168 audit: map by the real
+            // handle-centre travel (see
+            // SliderValueFromLocalX); the
+            // v0.6.32 inset of 48 double-counted
+            // the handle half-width, so a tap
+            // on the handle centre at 25%
+            // rewrote the value to ~23% and a
+            // drag ran the handle ~1.07x the
+            // finger, off the fingertip
+            // everywhere but 0/50/100%.
+            float v = ElandrulaGame
+                .SliderValueFromLocalX(
+                    local.x, rt.rect.xMin, w);
+            if (v >= 0f) value = v;
         }
     }
 
@@ -1106,6 +1108,39 @@ namespace Elandrula
             float displacement)
         {
             return !(displacement <= 10f);
+        }
+        // v0.6.168 audit: slider position ->
+        // value by the real handle-centre
+        // travel. ugui Slider.UpdateVisuals
+        // anchors the handle at x = value
+        // inside the HandleArea, which
+        // MakeSettingSlider insets 24 each
+        // side, so the centre sits at
+        // 24 + value * (width - 48) from the
+        // slider's left edge -- the inset is
+        // 24, not the 48 (inset + handle
+        // half-width) v0.6.32 mapped by.
+        // That map agreed only at 0/50/100%:
+        // a tap on the handle centre at 25%
+        // on the 760-wide settings slider
+        // rewrote 25% to ~23.2%, and a drag
+        // ran the handle ~1.07x the finger.
+        // Returns -1 for a damaged width /
+        // position (caller keeps the value);
+        // past either end clamps like the
+        // old map. Internal so the slider
+        // shares the exact decision Smoke
+        // asserts.
+        internal static float SliderValueFromLocalX(
+            float localX, float xMin, float width)
+        {
+            float travel = width - 48f;
+            if (!(travel > 0f)
+                || float.IsNaN(localX)
+                || float.IsNaN(xMin))
+                return -1f;
+            return Mathf.Clamp01(
+                (localX - xMin - 24f) / travel);
         }
         // v0.6.163: reused held-id slice for
         // PointerOwnerGone (see there); grows
@@ -2220,7 +2255,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.167";
+        const string AppVersionFallback = "0.6.168";
         static string AppVersion()
         {
             string v = Application.version;

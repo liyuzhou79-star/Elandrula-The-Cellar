@@ -1735,6 +1735,7 @@ namespace Elandrula.EditorTools
             bool screamSegOk = false; // v0.6.165
             bool stepAntiRepeatOk = false; // v0.6.166
             bool musicResumeOk = false; // v0.6.167
+            bool sliderMapOk = false; // v0.6.168
             try
             {
                 var gtR = typeof(Elandrula.ElandrulaGame);
@@ -2403,6 +2404,43 @@ namespace Elandrula.EditorTools
                 Debug.Log("[ElandrulaSmoke] "
                     + "musicResumeOk="
                     + musicResumeOk);
+                // v0.6.168: slider tap/drag map
+                // must follow the real handle-
+                // centre travel (inset 24, see
+                // SliderValueFromLocalX): a tap
+                // on the handle centre keeps the
+                // value at every quarter, both
+                // page widths; past the ends
+                // clamps; damaged width/pos
+                // returns -1 (value kept)
+                var mMap = gtR.GetMethod(
+                    "SliderValueFromLocalX", rbfR);
+                float SM2(float x, float w) =>
+                    mMap != null ? (float)mMap.Invoke(
+                        null, new object[]
+                        { x, -w / 2f, w }) : -99f;
+                bool Centre(float v, float w) =>
+                    System.Math.Abs(SM2(
+                        -w / 2f + 24f
+                        + v * (w - 48f), w) - v)
+                        < 0.0001f;
+                sliderMapOk = mMap != null
+                    && Centre(0f, 760f)
+                    && Centre(0.25f, 760f)
+                    && Centre(0.5f, 760f)
+                    && Centre(0.75f, 760f)
+                    && Centre(1f, 760f)
+                    && Centre(0.25f, 980f)
+                    && Centre(0.75f, 980f)
+                    && SM2(-760f, 760f) == 0f
+                    && SM2(760f, 760f) == 1f
+                    && SM2(0f, 48f) == -1f
+                    && SM2(float.NaN, 760f) == -1f
+                    && bootSrc.Contains(
+                        "SliderValueFromLocalX(");
+                Debug.Log("[ElandrulaSmoke] "
+                    + "sliderMapOk="
+                    + sliderMapOk);
                 // v0.6.160: the four Raw tables
                 // only feed the scaled copies at
                 // static init and IntroBoxes is
@@ -2674,6 +2712,7 @@ namespace Elandrula.EditorTools
                 screamSegOk = false;
                 stepAntiRepeatOk = false;
                 musicResumeOk = false;
+                sliderMapOk = false;
             }
             // v0.6.106: slow sines ride one
             // wrapped phase (period 200pi; every
@@ -4326,6 +4365,7 @@ namespace Elandrula.EditorTools
                     && screamSegOk
                     && stepAntiRepeatOk
                     && musicResumeOk
+                    && sliderMapOk
                     && slowPhaseOk
                     && steadyTransformOk
                     && lockGuardOk
