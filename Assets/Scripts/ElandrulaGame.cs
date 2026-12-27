@@ -104,6 +104,41 @@ namespace Elandrula
                         .PointerOwnerGoneNow(
                             activePointer))
                 {
+                    // v0.6.149 audit: this was
+                    // the one ownership-loss
+                    // path that did not
+                    // suppress the late click.
+                    // Far-release (v0.6.79/87)
+                    // and hide (v0.6.147) both
+                    // add the id to
+                    // suppressedClicks, but
+                    // stale cleanup only
+                    // cleared the owner and
+                    // pressFar. uGUI keeps
+                    // pointerPress /
+                    // eligibleForClick in the
+                    // input module and sends
+                    // PointerClick after
+                    // PointerUp; a release
+                    // queued while
+                    // backgrounded, processed
+                    // in the same frame as (or
+                    // after) this cleanup,
+                    // had its Up ignored as a
+                    // non-owner while its
+                    // Click fired -- even a
+                    // far-drag click pressFar
+                    // existed to swallow.
+                    // Suppress like the other
+                    // paths; OnPointerDown
+                    // removes its own id
+                    // first, so the next real
+                    // press is unaffected.
+                    if (ElandrulaGame
+                            .OwnerLossSuppressesClick(
+                                activePointer))
+                        suppressedClicks.Add(
+                            activePointer);
                     if (EventSystem.current != null)
                         base.OnPointerExit(
                             new PointerEventData(
@@ -162,8 +197,9 @@ namespace Elandrula
             // eat a later press: OnPointerDown
             // removes its own id first
             // (v0.6.79), and ids are bounded.
-            if (ElandrulaGame.HideSuppressesClick(
-                    activePointer))
+            if (ElandrulaGame
+                    .OwnerLossSuppressesClick(
+                        activePointer))
                 suppressedClicks.Add(activePointer);
             activePointer = int.MinValue;
             pressFar = false; // v0.6.87
@@ -750,8 +786,15 @@ namespace Elandrula
         // suppresses nothing. Internal so
         // GuardedButton shares the exact
         // decision Smoke asserts.
-        internal static bool HideSuppressesClick(
-            int activePointer)
+        // v0.6.149: shared by the hide path
+        // (v0.6.147) and the stale-owner
+        // cleanup (v0.6.111); losing the
+        // owner without a PointerUp means
+        // any click still queued for that
+        // id must be swallowed.
+        internal static bool
+            OwnerLossSuppressesClick(
+                int activePointer)
         {
             return activePointer != int.MinValue;
         }
@@ -1714,7 +1757,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.148";
+        const string AppVersionFallback = "0.6.149";
         static string AppVersion()
         {
             string v = Application.version;

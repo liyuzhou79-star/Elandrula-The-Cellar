@@ -1715,6 +1715,7 @@ namespace Elandrula.EditorTools
             bool titleDeadOk = false; // v0.6.145
             bool encounterWriteOk = false; // v0.6.146
             bool hideClickOk = false; // v0.6.147
+            bool staleClickOk = false; // v0.6.149
             bool templateOk = false; // v0.6.148
             bool doorTierDeadOk = false; // v0.6.148
             try
@@ -1960,9 +1961,12 @@ namespace Elandrula.EditorTools
                     + "encounterWriteOk="
                     + encounterWriteOk);
                 // v0.6.147: hide-while-held click
-                // suppression verdict table
+                // suppression verdict table;
+                // v0.6.149: renamed verdict shared
+                // with the stale-owner cleanup
                 var mHide = gtR.GetMethod(
-                    "HideSuppressesClick", rbfS2);
+                    "OwnerLossSuppressesClick",
+                    rbfS2);
                 bool HS(int id) => mHide != null
                     && (bool)mHide.Invoke(null,
                         new object[] { id });
@@ -1971,6 +1975,17 @@ namespace Elandrula.EditorTools
                     && HS(0) && HS(1) && HS(-1);
                 Debug.Log("[ElandrulaSmoke] "
                     + "hideClickOk=" + hideClickOk);
+                // v0.6.149: stale-owner cleanup
+                // suppresses the queued click
+                // with the same verdict; the old
+                // hide-only name stays gone.
+                staleClickOk = hideClickOk
+                    && gtR.GetMethod(
+                        "HideSuppressesClick",
+                        rbfS2) == null;
+                Debug.Log("[ElandrulaSmoke] "
+                    + "staleClickOk="
+                    + staleClickOk);
                 // v0.6.148: prop templates are
                 // destroyed after their clones
                 // land. Group invariant, checked
@@ -2067,6 +2082,7 @@ namespace Elandrula.EditorTools
                 titleDeadOk = false;
                 encounterWriteOk = false;
                 hideClickOk = false;
+                staleClickOk = false;
                 templateOk = false;
                 doorTierDeadOk = false;
             }
@@ -3683,6 +3699,7 @@ namespace Elandrula.EditorTools
                     && titleDeadOk
                     && encounterWriteOk
                     && hideClickOk
+                    && staleClickOk
                     && templateOk
                     && doorTierDeadOk
                     && slowPhaseOk
