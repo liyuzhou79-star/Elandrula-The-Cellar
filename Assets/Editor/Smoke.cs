@@ -3061,6 +3061,65 @@ namespace Elandrula.EditorTools
             {
                 deadFieldOk = false;
             }
+            // v0.6.134: music bed silent gate.
+            // Decision table: intro-held never
+            // plays; otherwise target/volume
+            // either >0 plays, both 0 stops.
+            // Live: menu bed is playing above 0.
+            bool musicGateOk = false;
+            try
+            {
+                var gtM = typeof(
+                    Elandrula.ElandrulaGame);
+                var mM = gtM.GetMethod(
+                    "MusicLoopShouldPlay",
+                    System.Reflection.BindingFlags
+                        .NonPublic
+                    | System.Reflection.BindingFlags
+                        .Static);
+                bool M(float tg, float v,
+                    bool held) =>
+                    mM != null && (bool)mM.Invoke(
+                        null, new object[]
+                            { tg, v, held });
+                var gameM = Object
+                    .FindFirstObjectByType<
+                        Elandrula.ElandrulaGame>();
+                var bfM = System.Reflection
+                    .BindingFlags.NonPublic
+                    | System.Reflection.BindingFlags
+                        .Instance;
+                var fM = gtM.GetField(
+                    "musicSrc", bfM);
+                var musicM = gameM != null
+                    && fM != null
+                    ? fM.GetValue(gameM)
+                        as AudioSource : null;
+                musicGateOk = mM != null
+                    && !M(0f, 0f, false)
+                    && M(0.1f, 0f, false)
+                    && M(0f, 0.1f, false)
+                    && M(0.1f, 0.1f, false)
+                    && !M(0f, 0f, true)
+                    && !M(0.1f, 0f, true)
+                    && !M(0f, 0.1f, true)
+                    && !M(0.1f, 0.1f, true)
+                    && musicM != null
+                    && musicM.isPlaying
+                    && musicM.volume > 0f;
+                Debug.Log("[ElandrulaSmoke] "
+                    + "musicGateOk=" + musicGateOk
+                    + " musicPlay="
+                    + (musicM != null
+                        && musicM.isPlaying)
+                    + " musicVol="
+                    + (musicM != null
+                        ? musicM.volume : -1f));
+            }
+            catch
+            {
+                musicGateOk = false;
+            }
             bool player = GameObject.Find("Player") != null;
             // v0.6.95: she is inactive in the menu
             // by design (picture menu); Find
@@ -3158,6 +3217,7 @@ namespace Elandrula.EditorTools
                     && lensDiaOk
                     && silentLoopOk
                     && deadFieldOk
+                    && musicGateOk
                     && shelfCount == 0
                     ? 0 : 2);
         }

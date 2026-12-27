@@ -1120,6 +1120,36 @@ namespace Elandrula
             else if (!want && src.isPlaying)
                 src.Stop();
         }
+        // v0.6.134 audit: music bed silent gate
+        // (see design card). introHeld is the
+        // bootMusicPaused hold: the intro owns
+        // the resume, the gate never plays over
+        // it and never stops the held source
+        // either (Stop would clear the pause
+        // ResumeIntroMusic expects to lift --
+        // with the slider at 0 the first
+        // post-intro gate stops it instead).
+        static bool MusicLoopShouldPlay(
+            float target, float volume,
+            bool introHeld)
+        {
+            return !introHeld
+                && SilentLoopShouldPlay(
+                    target, volume);
+        }
+        void GateMusicLoop(float target)
+        {
+            if (musicSrc == null
+                || bootMusicPaused) return;
+            bool want = MusicLoopShouldPlay(
+                target, musicSrc.volume,
+                bootMusicPaused);
+            if (want && !musicSrc.isPlaying
+                && musicSrc.clip != null)
+                musicSrc.Play();
+            else if (!want && musicSrc.isPlaying)
+                musicSrc.Stop();
+        }
         // v0.6.102 audit: the sfx slider only
         // Min-capped the breath/heart/creak
         // loop levels, so raising it in pause
@@ -1538,7 +1568,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.133";
+        const string AppVersionFallback = "0.6.134";
         static string AppVersion()
         {
             string v = Application.version;
@@ -13076,17 +13106,23 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             // rates unchanged
             if (musicSrc != null)
             {
-                float musicVolNext = LoopLevelNext(
-                    musicSrc.volume,
-                    (musicGap ? 0.015f
-                        : Time.time < musicDuckUntil ? 0.03f
+                float musicTarget = (musicGap
+                        ? 0.015f
+                        : Time.time < musicDuckUntil
+                            ? 0.03f
                         : inMenu ? 0.18f
                         : 0.24f)
-                        * pauseK * musicVol * playFadeK,
+                    * pauseK * musicVol * playFadeK;
+                float musicVolNext = LoopLevelNext(
+                    musicSrc.volume, musicTarget,
                     udt * (musicGap ? 1.6f : 0.8f));
                 if (ValueNeedsWrite(musicSrc.volume,
                         musicVolNext))
                     musicSrc.volume = musicVolNext;
+                // v0.6.134: slider at 0 stops the
+                // voice once silent (see
+                // MusicLoopShouldPlay)
+                GateMusicLoop(musicTarget);
             }
             if (!OnlyDoorFlashAudio && musicLowSrc != null)
             {
