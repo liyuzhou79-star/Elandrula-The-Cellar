@@ -138,8 +138,34 @@ namespace Elandrula
             // a missed pointer-up (backgrounding,
             // panel hidden mid-press) must not
             // leave the button owned forever
+            // v0.6.147 audit: clearing the
+            // suppression set here also freed
+            // clicks pressed before the hide.
+            // uGUI keeps pointerPress /
+            // eligibleForClick in the input
+            // module across a hide/show cycle;
+            // the click is only undeliverable
+            // while inactive, so holding
+            // "back to menu" in pause, tapping
+            // Continue with a second finger,
+            // reopening pause via the gear and
+            // releasing the first finger fired
+            // back-to-menu on a page it never
+            // pressed. A suppressed second
+            // finger (v0.6.79) was freed the
+            // same way. Keep the set, and add
+            // a still-held owner to it; the
+            // normal click path clears the
+            // owner in OnPointerUp before the
+            // click hides the panel, so it
+            // adds nothing. Stale ids cannot
+            // eat a later press: OnPointerDown
+            // removes its own id first
+            // (v0.6.79), and ids are bounded.
+            if (ElandrulaGame.HideSuppressesClick(
+                    activePointer))
+                suppressedClicks.Add(activePointer);
             activePointer = int.MinValue;
-            suppressedClicks.Clear();
             pressFar = false; // v0.6.87
             staleCheckAt = -1f; // v0.6.111
             base.OnDisable();
@@ -715,6 +741,19 @@ namespace Elandrula
                         == activePointer)
                         return false;
             return true;
+        }
+        // v0.6.147 audit: hiding a button
+        // while a pointer still holds it must
+        // suppress that pointer's click (see
+        // GuardedButton.OnDisable); no owner
+        // (the normal click-then-hide path)
+        // suppresses nothing. Internal so
+        // GuardedButton shares the exact
+        // decision Smoke asserts.
+        internal static bool HideSuppressesClick(
+            int activePointer)
+        {
+            return activePointer != int.MinValue;
         }
         internal static bool PointerOwnerGoneNow(
             int activePointer)
@@ -1675,7 +1714,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.146";
+        const string AppVersionFallback = "0.6.147";
         static string AppVersion()
         {
             string v = Application.version;

@@ -1714,6 +1714,7 @@ namespace Elandrula.EditorTools
             bool veinWriteOk = false; // v0.6.144
             bool titleDeadOk = false; // v0.6.145
             bool encounterWriteOk = false; // v0.6.146
+            bool hideClickOk = false; // v0.6.147
             try
             {
                 var gtR = typeof(Elandrula.ElandrulaGame);
@@ -1956,6 +1957,18 @@ namespace Elandrula.EditorTools
                 Debug.Log("[ElandrulaSmoke] "
                     + "encounterWriteOk="
                     + encounterWriteOk);
+                // v0.6.147: hide-while-held click
+                // suppression verdict table
+                var mHide = gtR.GetMethod(
+                    "HideSuppressesClick", rbfS2);
+                bool HS(int id) => mHide != null
+                    && (bool)mHide.Invoke(null,
+                        new object[] { id });
+                hideClickOk = mHide != null
+                    && !HS(int.MinValue)
+                    && HS(0) && HS(1) && HS(-1);
+                Debug.Log("[ElandrulaSmoke] "
+                    + "hideClickOk=" + hideClickOk);
             }
             catch
             {
@@ -1967,6 +1980,7 @@ namespace Elandrula.EditorTools
                 veinWriteOk = false;
                 titleDeadOk = false;
                 encounterWriteOk = false;
+                hideClickOk = false;
             }
             // v0.6.106: slow sines ride one
             // wrapped phase (period 200pi; every
@@ -3580,6 +3594,7 @@ namespace Elandrula.EditorTools
                     && veinWriteOk
                     && titleDeadOk
                     && encounterWriteOk
+                    && hideClickOk
                     && slowPhaseOk
                     && steadyTransformOk
                     && lockGuardOk
