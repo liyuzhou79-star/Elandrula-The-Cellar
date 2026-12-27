@@ -1728,6 +1728,7 @@ namespace Elandrula.EditorTools
             bool fallbackDeadOk = false; // v0.6.157
             bool menuTapOk = false; // v0.6.158
             bool pauseLeaveOk = false; // v0.6.159
+            bool rawTableDeadOk = false; // v0.6.160
             try
             {
                 var gtR = typeof(Elandrula.ElandrulaGame);
@@ -2259,6 +2260,46 @@ namespace Elandrula.EditorTools
                 Debug.Log("[ElandrulaSmoke] "
                     + "pauseLeaveOk="
                     + pauseLeaveOk);
+                // v0.6.160: the four Raw tables
+                // only feed the scaled copies at
+                // static init and IntroBoxes is
+                // read once building the intro;
+                // all five must be released, the
+                // scaled tables intact (6 presets,
+                // 14 books / 4 keys each, 29
+                // doors, rooms non-empty).
+                System.Array SA(string n) =>
+                    gtR.GetField(n, rbfR)
+                        ?.GetValue(null)
+                        as System.Array;
+                var roomsS = SA("Rooms");
+                var doorsS = SA("MapDoors");
+                var bookS = SA("BookPresets");
+                var keyS = SA("KeyPresets");
+                rawTableDeadOk =
+                    SA("RoomsRaw") == null
+                    && SA("MapDoorsRaw") == null
+                    && SA("BookPresetsRaw") == null
+                    && SA("KeyPresetsRaw") == null
+                    && (!menuUp
+                        || SA("IntroBoxes") == null)
+                    && roomsS != null
+                    && roomsS.Length > 56
+                    && doorsS != null
+                    && doorsS.Length == 29
+                    && bookS != null
+                    && bookS.Length == 6
+                    && (bookS.GetValue(0)
+                        as System.Array)?.Length
+                        == 14
+                    && keyS != null
+                    && keyS.Length == 6
+                    && (keyS.GetValue(0)
+                        as System.Array)?.Length
+                        == 4;
+                Debug.Log("[ElandrulaSmoke] "
+                    + "rawTableDeadOk="
+                    + rawTableDeadOk);
                 // v0.6.148: prop templates are
                 // destroyed after their clones
                 // land. Group invariant, checked
@@ -4109,6 +4150,7 @@ namespace Elandrula.EditorTools
                     && fallbackDeadOk
                     && menuTapOk
                     && pauseLeaveOk
+                    && rawTableDeadOk
                     && slowPhaseOk
                     && steadyTransformOk
                     && lockGuardOk

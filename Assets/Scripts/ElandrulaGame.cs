@@ -2057,7 +2057,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.159";
+        const string AppVersionFallback = "0.6.160";
         static string AppVersion()
         {
             string v = Application.version;
@@ -4020,7 +4020,7 @@ namespace Elandrula
         // spawn bottom-centre, exit directly below,
         // W/N/E mains two fork layers + connector punches.
         // Rects: corridor rects then room rects (world coords).
-        static readonly float[][] RoomsRaw =
+        static float[][] RoomsRaw =
         {
             new float[] { -4, -28, 4, -22 },
             new float[] { -4, -36, 4, -30 },
@@ -4124,7 +4124,7 @@ namespace Elandrula
         // room rects only (last 28 of Rooms) for props/books
         const int RoomStart = 56; // v0.6.19 dup rects removed
         // x, z, horizontal-wall?, kind 0=open 1=locked 2=exit
-        static readonly object[][] MapDoorsRaw =
+        static object[][] MapDoorsRaw =
         {
             new object[] { -29f, -1f, true, 0 }, // 西1
             new object[] { -37f, 3f, false, 0 }, // 西2
@@ -4184,7 +4184,7 @@ namespace Elandrula
         // book). Open-book rooms overlap <=4
         // between any two presets. Maps:
         // preset1..6-map.png.
-        static readonly float[][][] BookPresetsRaw =
+        static float[][][] BookPresetsRaw =
         {
             new float[][] { // preset 1
                 new float[] { -22.0f, 35.0f }, // 西9
@@ -4283,7 +4283,7 @@ namespace Elandrula
                 new float[] { -27.0f, -8.2f }, // 西7
             },
         };
-        static readonly float[][][] KeyPresetsRaw =
+        static float[][][] KeyPresetsRaw =
         {
             new float[][] { // preset 1
                 new float[] { -10.0f, -35.5f }, // 西10
@@ -4364,6 +4364,25 @@ namespace Elandrula
                     (float)src[i][1] * MapScale,
                     src[i][2], src[i][3] };
             return dst;
+        }
+
+        // v0.6.160 audit: the four Raw tables
+        // above only feed the scaled copies
+        // (Rooms/MapDoors/BookPresets/
+        // KeyPresets) during static init and
+        // are never read again, but as static
+        // readonly they duplicated the scaled
+        // tables resident all session (~250
+        // sub-arrays plus the door table's
+        // boxed values). Drop them once every
+        // field initializer has run; the
+        // scaled tables are value-identical.
+        static ElandrulaGame()
+        {
+            RoomsRaw = null;
+            MapDoorsRaw = null;
+            BookPresetsRaw = null;
+            KeyPresetsRaw = null;
         }
 
         void BuildHouse()
@@ -15399,7 +15418,7 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
         }
 
         // ---------- Tuxun intro v10 (gen-1 layers/timing) ----------
-        static readonly float[][] IntroBoxes =
+        static float[][] IntroBoxes =
         {
             new float[] { 675, 294, 1072, 690 },
             new float[] { 883, 433, 1044, 581 },
@@ -15436,6 +15455,15 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 && unityIcon.sprite != null)
                 Destroy(unityIcon.sprite);
             introTexCache = null;
+            // v0.6.160 audit: IntroBoxes is read
+            // once while building the intro
+            // layers; the intro never replays in
+            // a session (introPlayed, and a
+            // restart reloads the scene), so the
+            // table was dead resident after this
+            // release point. Drop it with the
+            // texture cache.
+            IntroBoxes = null;
             Resources.UnloadUnusedAssets();
         }
 
