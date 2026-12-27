@@ -2156,6 +2156,36 @@ namespace Elandrula.EditorTools
             {
                 awaySpeedOk = false;
             }
+            // v0.6.114: intro music resume
+            // verdict -- boot-paused or
+            // was-playing resumes, neither does
+            // not (the no-layers fallback path
+            // used to skip the resume entirely)
+            bool introMusicOk = false;
+            try
+            {
+                var gtM = typeof(Elandrula.ElandrulaGame);
+                var mRes = gtM.GetMethod(
+                    "IntroMusicShouldResume",
+                    System.Reflection.BindingFlags
+                        .NonPublic
+                    | System.Reflection.BindingFlags
+                        .Static);
+                bool R(bool boot, bool was) =>
+                    mRes != null && (bool)mRes.Invoke(
+                        null, new object[] { boot, was });
+                introMusicOk = mRes != null
+                    && R(true, false)
+                    && R(false, true)
+                    && R(true, true)
+                    && !R(false, false);
+                Debug.Log("[ElandrulaSmoke] "
+                    + "introMusicOk=" + introMusicOk);
+            }
+            catch
+            {
+                introMusicOk = false;
+            }
             bool player = GameObject.Find("Player") != null;
             // v0.6.95: she is inactive in the menu
             // by design (picture menu); Find
@@ -2233,6 +2263,7 @@ namespace Elandrula.EditorTools
                     && pointerOwnerOk
                     && promptScanOk
                     && awaySpeedOk
+                    && introMusicOk
                     && shelfCount == 0
                     ? 0 : 2);
         }

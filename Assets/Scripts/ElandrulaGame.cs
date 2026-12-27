@@ -1382,7 +1382,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.113";
+        const string AppVersionFallback = "0.6.114";
         static string AppVersion()
         {
             string v = Application.version;
@@ -15127,6 +15127,29 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             Resources.UnloadUnusedAssets();
         }
 
+        // v0.6.114 audit: the loaded==0
+        // fallback below (all six intro layers
+        // missing) went straight to ShowMenu
+        // and never unpaused the music
+        // BootRoutine had paused for the intro
+        // (bootMusicPaused), so the menu and
+        // the whole run stayed music-silent
+        // until a restart skipped the intro.
+        // Both intro exits resume through here.
+        static bool IntroMusicShouldResume(
+            bool bootPaused, bool wasPlaying)
+        {
+            return bootPaused || wasPlaying;
+        }
+        void ResumeIntroMusic(bool musicWas)
+        {
+            if (IntroMusicShouldResume(
+                    bootMusicPaused, musicWas)
+                && musicSrc != null)
+                musicSrc.UnPause();
+            bootMusicPaused = false;
+        }
+
         IEnumerator IntroRoutine()
         {
             const float S = 1080f / 976f;
@@ -15195,6 +15218,11 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 while (!bootDone) yield return null;
                 ReleaseIntroAssets(imgs, null);
                 Destroy(overlay);
+                // v0.6.114: music was built and
+                // paused by BootRoutine on this
+                // path too; resume it (see
+                // ResumeIntroMusic)
+                ResumeIntroMusic(false);
                 ShowMenu();
                 Debug.Log("[Elandrula] intro done "
                     + "(no layers) menuActive="
@@ -15350,14 +15378,11 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             if (src != null) { src.Stop(); Destroy(src.gameObject); }
             ReleaseIntroAssets(imgs, unityIcon);
             Destroy(overlay);
-            if (musicWas && musicSrc != null) musicSrc.UnPause();
             // v0.3.5: music built during the intro was
             // paused by BootRoutine; resume it now
-            if (bootMusicPaused && musicSrc != null)
-            {
-                musicSrc.UnPause();
-                bootMusicPaused = false;
-            }
+            // v0.6.114: shared with the no-layers
+            // fallback (see ResumeIntroMusic)
+            ResumeIntroMusic(musicWas);
             // v0.6.2 belt and braces: menu visible,
             // black cover fully cleared, asserted
             ShowMenu();
