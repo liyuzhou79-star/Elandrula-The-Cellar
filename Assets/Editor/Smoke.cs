@@ -2391,15 +2391,25 @@ namespace Elandrula.EditorTools
                         bool a, bool b) =>
                     m != null && (bool)m.Invoke(null,
                         new object[] { a, b });
+                // v0.6.140: DoorSimLive takes the
+                // end-covered flag too (death/win
+                // fade runs, settlement sheet
+                // stops the 29-door loop)
+                bool D(bool a, bool b, bool c) =>
+                    mDoor != null
+                    && (bool)mDoor.Invoke(null,
+                        new object[] { a, b, c });
                 // v0.6.129: menu-scene gate gone
                 // with the dead 3D menu scene
                 // (menuDeadOk below)
                 deadSimOk = mDoor != null
                     && mCull != null
-                    && B(mDoor, false, false)
-                    && !B(mDoor, true, false)
-                    && !B(mDoor, false, true)
-                    && !B(mDoor, true, true)
+                    && D(false, false, false)
+                    && !D(true, false, false)
+                    && !D(false, true, false)
+                    && !D(true, true, false)
+                    && !D(false, false, true)
+                    && !D(true, true, true)
                     && B(mCull, true, true)
                     && !B(mCull, true, false)
                     && !B(mCull, false, true)

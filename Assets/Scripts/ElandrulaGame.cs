@@ -1593,7 +1593,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.139";
+        const string AppVersionFallback = "0.6.140";
         static string AppVersion()
         {
             string v = Application.version;
@@ -11071,10 +11071,25 @@ namespace Elandrula
         // (visible), the creak decay block
         // sits outside the loop and is
         // untouched.
+        // v0.6.140 audit: once the fade ends,
+        // EndRoutine opens the end layer and
+        // switches the camera off (v0.6.86),
+        // but Dead/Won matched neither gate
+        // above, so all 29 doors kept
+        // simulating every frame behind the
+        // opaque settlement sheet until the
+        // player went back to the menu or
+        // restarted. endCovered is exactly
+        // that covered state; the fade itself
+        // (end layer not yet open) still
+        // simulates, and menu/restart/new-run
+        // reset door state whole, so frozen
+        // angles are never seen or inherited.
         static bool DoorSimLive(bool menuOrIntro,
-            bool paused)
+            bool paused, bool endCovered)
         {
-            return !menuOrIntro && !paused;
+            return !menuOrIntro && !paused
+                && !endCovered;
         }
         static bool CullSweepLive(bool hasCam,
             bool camEnabled)
@@ -11682,7 +11697,12 @@ namespace Elandrula
             int doorCount = DoorSimLive(
                 state == State.Menu
                     || state == State.Intro,
-                paused) ? doors.Count : 0;
+                paused,
+                (state == State.Dead
+                    || state == State.Won)
+                    && endRoot != null
+                    && endRoot.activeSelf)
+                ? doors.Count : 0; // v0.6.140
             for (int di = 0; di < doorCount; di++)
             {
                 var d = doors[di];
