@@ -2900,6 +2900,63 @@ namespace Elandrula.EditorTools
             {
                 flashModelOk = false;
             }
+            // v0.6.131: held lens diameter decision.
+            // Cylinder x/z scale is the diameter;
+            // model landing must give 0.048 (design
+            // value), geometry fallback 0.038. The
+            // live lens scale is one of the two
+            // depending on whether the async clone
+            // has landed by this check.
+            bool lensDiaOk = false;
+            try
+            {
+                var gtL = typeof(
+                    Elandrula.ElandrulaGame);
+                var bfL = System.Reflection
+                    .BindingFlags.NonPublic
+                    | System.Reflection.BindingFlags
+                        .Static;
+                var mL = gtL.GetMethod(
+                    "HeldLensDiameter", bfL);
+                float dModel = (float)mL.Invoke(
+                    null, new object[] { true });
+                float dFall = (float)mL.Invoke(
+                    null, new object[] { false });
+                Transform lensT = null;
+                foreach (var goL in Object
+                    .FindObjectsByType<GameObject>(
+                        FindObjectsInactive.Include,
+                        FindObjectsSortMode.None))
+                    if (goL.name == "HeldLens")
+                    { lensT = goL.transform; break; }
+                float liveD = lensT != null
+                    ? lensT.localScale.x : -1f;
+                lensDiaOk = mL != null
+                    && Mathf.Abs(dModel - 0.048f)
+                        < 0.0001f
+                    && Mathf.Abs(dFall - 0.038f)
+                        < 0.0001f
+                    && lensT != null
+                    && (Mathf.Abs(liveD - 0.048f)
+                            < 0.0001f
+                        || Mathf.Abs(liveD - 0.038f)
+                            < 0.0001f)
+                    && Mathf.Abs(
+                        lensT.localScale.y - 0.004f)
+                        < 0.0001f
+                    && Mathf.Abs(liveD
+                        - lensT.localScale.z)
+                        < 0.0001f;
+                Debug.Log("[ElandrulaSmoke] "
+                    + "lensDiaOk=" + lensDiaOk
+                    + " dModel=" + dModel
+                    + " dFall=" + dFall
+                    + " liveD=" + liveD);
+            }
+            catch
+            {
+                lensDiaOk = false;
+            }
             bool player = GameObject.Find("Player") != null;
             // v0.6.95: she is inactive in the menu
             // by design (picture menu); Find
@@ -2994,6 +3051,7 @@ namespace Elandrula.EditorTools
                     && navEventsOk
                     && menuDeadOk
                     && flashModelOk
+                    && lensDiaOk
                     && shelfCount == 0
                     ? 0 : 2);
         }

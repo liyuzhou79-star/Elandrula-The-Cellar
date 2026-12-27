@@ -1507,7 +1507,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.130";
+        const string AppVersionFallback = "0.6.131";
         static string AppVersion()
         {
             string v = Application.version;
@@ -7219,10 +7219,13 @@ namespace Elandrula
                                 heldLensT.localPosition =
                                     new Vector3(
                                         0f, 0f, 0.101f);
+                                float lensDia =
+                                    HeldLensDiameter(
+                                        true);
                                 heldLensT.localScale =
                                     new Vector3(
-                                        0.024f, 0.004f,
-                                        0.024f);
+                                        lensDia, 0.004f,
+                                        lensDia);
                             }
                             flashModelLoaded = true;
                         }
@@ -7634,8 +7637,11 @@ namespace Elandrula
                 new Vector3(0f, 0f, 0.094f);
             lens.transform.localRotation =
                 Quaternion.Euler(90f, 0f, 0f);
+            float lensDia0 =
+                HeldLensDiameter(false);
             lens.transform.localScale =
-                new Vector3(0.038f, 0.004f, 0.038f);
+                new Vector3(lensDia0, 0.004f,
+                    lensDia0);
             var lr = lens.GetComponent<Renderer>();
             lr.sharedMaterial = heldLensMat;
             lr.shadowCastingMode = ShadowCastingMode.Off;
@@ -11050,6 +11056,21 @@ namespace Elandrula
             float sputterK)
         {
             return 75f * eff * sputterK;
+        }
+        // v0.6.131 audit: held lens disc diameter.
+        // Cylinder x/z scale is the diameter, not
+        // the radius; v0.6.130 landed the model
+        // with scale 0.024 where the design card
+        // said diameter 0.048, so the switch glow
+        // shrank to a dot at 0.42x the model head
+        // face (~0.057 across). Model: 0.048
+        // (0.84x head, same ratio as the geometry
+        // fallback 0.038 on its 0.044 head).
+        // Fallback value unchanged.
+        static float HeldLensDiameter(
+            bool modelLoaded)
+        {
+            return modelLoaded ? 0.048f : 0.038f;
         }
 
         // v0.6.92 audit: closest point on the XZ
