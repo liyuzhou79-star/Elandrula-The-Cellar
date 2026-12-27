@@ -1147,6 +1147,30 @@ namespace Elandrula
                 + Mathf.Abs(pitchToTarget)
                     * towardPitch) / mag;
         }
+        // v0.6.113 audit: lbAwaySpeed kept the
+        // decaying peak of a fast swipe even
+        // after the player reversed and was
+        // actively turning back toward her --
+        // the side timer already held on that
+        // reversal (toward beats away), but
+        // the escape branch still fired on the
+        // stale peak for ~0.1s, so she vanished
+        // while being looked back at, and the
+        // adsorption pull stayed cut to 25%.
+        // A net turn toward her drops the peak
+        // to the current away rate; a stopped
+        // swipe (both rates zero) keeps the
+        // decaying tail exactly as before.
+        static float AwaySpeedNext(float prev,
+            float awayNow, float towardNow,
+            float dt)
+        {
+            if (towardNow > 0f
+                && towardNow > awayNow)
+                return Mathf.Max(0f, awayNow);
+            return Mathf.Max(awayNow,
+                prev * Mathf.Exp(-6f * dt));
+        }
         // v0.6.101 audit: occlusion treated
         // any wall crossing within 0.648m of
         // a door centre as open once the door
@@ -1358,7 +1382,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.112";
+        const string AppVersionFallback = "0.6.113";
         static string AppVersion()
         {
             string v = Application.version;
@@ -14292,9 +14316,12 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 towardNow = TowardRate(
                     yawRateSigned, pitchRateSigned,
                     awayYawTo, awayPitchTo);
-                lbAwaySpeed = Mathf.Max(awayNow,
-                    lbAwaySpeed
-                        * Mathf.Exp(-6f * dt));
+                // v0.6.113: reversal toward her
+                // drops the decaying peak (see
+                // AwaySpeedNext)
+                lbAwaySpeed = AwaySpeedNext(
+                    lbAwaySpeed, awayNow,
+                    towardNow, dt);
             }
             else lbAwaySpeed = 0f;
             Vector3 vp = cam.WorldToViewportPoint(face);

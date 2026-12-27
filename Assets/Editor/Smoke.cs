@@ -2111,6 +2111,51 @@ namespace Elandrula.EditorTools
             {
                 promptScanOk = false;
             }
+            // v0.6.113: the decaying away-speed
+            // peak survives a stopped swipe but
+            // not a reversal toward her; current
+            // away rate passes through, and a net
+            // turn toward her reads only the
+            // current away component.
+            bool awaySpeedOk = false;
+            try
+            {
+                var gtA = typeof(Elandrula.ElandrulaGame);
+                var mNext = gtA.GetMethod(
+                    "AwaySpeedNext",
+                    System.Reflection.BindingFlags
+                        .NonPublic
+                    | System.Reflection.BindingFlags
+                        .Static);
+                float N(float prev, float away,
+                    float toward, float dt) =>
+                    mNext == null ? -1f
+                    : (float)mNext.Invoke(null,
+                        new object[]
+                            { prev, away, toward, dt });
+                awaySpeedOk = mNext != null
+                    // stopped swipe: tail kept
+                    && N(300f, 0f, 0f, 0.016f) > 170f
+                    && N(300f, 0f, 0f, 0.016f) < 300f
+                    // reversal: peak dropped
+                    && N(300f, -200f, 200f, 0.016f)
+                        == 0f
+                    // current swipe passes through
+                    && N(100f, 250f, 0f, 0.016f)
+                        == 250f
+                    // net toward: current only
+                    && N(300f, 50f, 80f, 0.016f)
+                        == 50f
+                    // long tail decays under line
+                    && N(300f, 0f, 0f, 0.1f) < 170f;
+                Debug.Log("[ElandrulaSmoke] "
+                    + "awaySpeedOk="
+                    + awaySpeedOk);
+            }
+            catch
+            {
+                awaySpeedOk = false;
+            }
             bool player = GameObject.Find("Player") != null;
             // v0.6.95: she is inactive in the menu
             // by design (picture menu); Find
@@ -2187,6 +2232,7 @@ namespace Elandrula.EditorTools
                     && renderStepOk
                     && pointerOwnerOk
                     && promptScanOk
+                    && awaySpeedOk
                     && shelfCount == 0
                     ? 0 : 2);
         }
