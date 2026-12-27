@@ -1639,7 +1639,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.144";
+        const string AppVersionFallback = "0.6.145";
         static string AppVersion()
         {
             string v = Application.version;
@@ -1860,12 +1860,22 @@ namespace Elandrula
         // in unreachable code after an early
         // return. Picture + breathing scale
         // below are untouched.
-        // v0.3.8 menu details: title micro-flicker synced
-        // to far door sounds, corner ghost-state line
-        Text menuTitleText;
+        // v0.6.145 audit: the menu title and
+        // subtitle texts were built, hidden
+        // at once (words are in the picture
+        // since v0.6.41) and never shown
+        // again, yet stayed resident with
+        // Shadow/Outline components for the
+        // whole session, and the title
+        // micro-flicker chain (field, timer
+        // writes on far door sounds, per-frame
+        // activeSelf guard in Update) ran
+        // against a permanently inactive
+        // object. Whole chain removed; the
+        // picture and its breathing scale
+        // are untouched.
         RectTransform menuBgRt;
         Text bootLoadText; // v0.6.45 restart build cover
-        float menuTitleFlickerUntil;
         Transform flashT;
         // v0.6.3 held flashlight body (user: could
         // not see it being held): small iron torch
@@ -9611,36 +9621,6 @@ namespace Elandrula
                     / bgTex.height;
                 menuBgRt = bgGo.GetComponent<RectTransform>();
             }
-            // v0.2.5 title blood tone: deeper dried red,
-            // tighter shadow (no cartoon drips)
-            var title = MakeText(menuRoot.transform, "ELANDRULA",
-                188, new Color(0.72f, 0.07f, 0.05f));
-            menuTitleText = title;
-            title.gameObject.SetActive(false); // v0.6.41 in image
-            if (handFont != null) title.font = handFont;
-            var trt = title.rectTransform;
-            trt.anchorMin = trt.anchorMax = new Vector2(0.5f, 0.86f);
-            trt.anchoredPosition = Vector2.zero;
-            trt.sizeDelta = new Vector2(1680f, 350f);
-            trt.rotation = Quaternion.Euler(0f, 0f, -1.6f);
-            var tsh = title.gameObject.AddComponent<Shadow>();
-            tsh.effectColor = new Color(0f, 0f, 0f, 0.95f);
-            tsh.effectDistance = new Vector2(4f, -4f);
-            var tol = title.gameObject.AddComponent<Outline>();
-            tol.effectColor = new Color(0.22f, 0.01f, 0.01f, 0.95f);
-            tol.effectDistance = new Vector2(3f, -3f);
-            var subtitle = MakeText(menuRoot.transform,
-                "T H E   C E L L A R", 62,
-                new Color(0.94f, 0.93f, 0.90f));
-            if (handFont != null) subtitle.font = handFont;
-            subtitle.gameObject.SetActive(false); // v0.6.41 in image
-            var srt = subtitle.rectTransform;
-            srt.anchorMin = srt.anchorMax = new Vector2(0.5f, 0.745f);
-            srt.anchoredPosition = Vector2.zero;
-            srt.sizeDelta = new Vector2(1100f, 150f);
-            var ssh = subtitle.gameObject.AddComponent<Shadow>();
-            ssh.effectColor = new Color(0f, 0f, 0f, 0.9f);
-            ssh.effectDistance = new Vector2(4f, -4f);
             // v0.6.45 audit: hotspots were screen
             // fractions tuned for a 20:9 display;
             // the FitInParent picture moves on
@@ -10438,10 +10418,8 @@ namespace Elandrula
             pipeKnock2At = 0f;
             stillFor = 0f; stillK = 0f; pantK = 0f;
             // v0.4.0 audit: no menu/encounter timer
-            // residue into the run (title flicker,
-            // flash flicker/sputter, music duck,
-            // menu-puddle ripples still expanding)
-            menuTitleFlickerUntil = 0f;
+            // residue into the run (flash
+            // flicker/sputter, music duck)
             darkAdapt = 0f; // v0.4.1 no residue
             // v0.4.5 regional tone restarts neutral
             regionTemp = 0f; regionTint = 0f;
@@ -13022,22 +13000,18 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                         * RRange(0.7f, 0.9f);
                     eventSrc.PlayOneShot(creakClip,
                         0.5f * evVol);
-                    // v0.3.8 title micro-flicker in
-                    // sync with far door sounds only
-                    if (state == State.Menu
-                        && RVal() < 0.5f)
-                        menuTitleFlickerUntil =
-                            Time.time + 0.18f;
+                    // v0.6.145: title flicker chain
+                    // removed (see menuBgRt); the
+                    // Menu RVal draw stays so the
+                    // RNG sequence does not shift
+                    if (state == State.Menu) RVal();
                 }
                 else if (roll < doorEnd)
                 {
                     eventSrc.pitch = RRange(0.8f, 1.05f);
                     eventSrc.PlayOneShot(doorClip,
                         0.32f * evVol);
-                    if (state == State.Menu
-                        && RVal() < 0.5f)
-                        menuTitleFlickerUntil =
-                            Time.time + 0.18f;
+                    if (state == State.Menu) RVal();
                 }
                 else if (roll < woodEnd
                     && creakWoodClip != null)
@@ -13298,26 +13272,11 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             }
             if (state == State.Menu || state == State.Intro)
             {
-                // slow breathing sway; her head tilts a touch
-                float t = Time.time;
+                // slow breathing sway
                 float sp = slowPhase; // v0.6.106
-                // v0.3.8 title flicker: brief dim dip
-                // then back, synced to far door sounds
-                // v0.6.94: title text hidden since
-                // v0.6.41 (words in the picture);
-                // do not write its flicker colour
-                // every menu frame
-                if (menuTitleText != null
-                    && menuTitleText.gameObject
-                        .activeSelf)
-                {
-                    float fk = t < menuTitleFlickerUntil
-                        ? 0.45f + 0.55f * Mathf.Abs(
-                            Mathf.Sin(shakePhase)) // v0.6.55
-                        : 1f;
-                    menuTitleText.color = new Color(
-                        0.72f * fk, 0.07f * fk, 0.05f * fk);
-                }
+                // v0.6.145: title flicker write
+                // removed with the dead title
+                // chain (see menuBgRt)
                 // v0.6.129: player/camera/head/
                 // fog menu sway removed with the
                 // dead 3D menu scene (gated恒假

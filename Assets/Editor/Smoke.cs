@@ -124,22 +124,23 @@ namespace Elandrula.EditorTools
                     && src.clip.name.Contains("music-demonic"))
                     musicPlaying = true;
             int wordBtns = 0; string titleFont = "none";
-            // v0.6.74 audit: the ELANDRULA title
-            // text is hidden since v0.6.41 (the
-            // words live in the menu picture), and
-            // FindObjectsByType excludes inactive
-            // by default, so titleFont stayed
-            // "none" and the assert always failed
+            // v0.6.145: the hidden ELANDRULA
+            // title text this font check used
+            // to read is removed with the dead
+            // title chain; the live word
+            // buttons carry the same hand font
             foreach (var go in Object.FindObjectsByType<GameObject>(
                 FindObjectsInactive.Include,
                 FindObjectsSortMode.None))
             {
                 if (go.name == "WordButton" && go.activeInHierarchy)
+                {
                     wordBtns++;
-                var tx = go.GetComponent<UnityEngine.UI.Text>();
-                if (tx != null && tx.text == "ELANDRULA"
-                    && tx.font != null)
-                    titleFont = tx.font.name;
+                    var tx = go.GetComponentInChildren<
+                        UnityEngine.UI.Text>();
+                    if (tx != null && tx.font != null)
+                        titleFont = tx.font.name;
+                }
             }
             // v0.6.37: three pre-cut scream files,
             // durations pairwise distinct, rotation
@@ -1711,6 +1712,7 @@ namespace Elandrula.EditorTools
             bool introWriteOk = false; // v0.6.142
             bool spaceCacheOk = false; // v0.6.143
             bool veinWriteOk = false; // v0.6.144
+            bool titleDeadOk = false; // v0.6.145
             try
             {
                 var gtR = typeof(Elandrula.ElandrulaGame);
@@ -1890,6 +1892,23 @@ namespace Elandrula.EditorTools
                     && CW(VC(0.5f), VC(0.4f));
                 Debug.Log("[ElandrulaSmoke] "
                     + "veinWriteOk=" + veinWriteOk);
+                // v0.6.145: dead menu title chain
+                // gone (both fields), picture
+                // rect still resident
+                var rbfI = System.Reflection
+                    .BindingFlags.NonPublic
+                    | System.Reflection.BindingFlags
+                        .Instance;
+                titleDeadOk =
+                    gtR.GetField("menuTitleText",
+                        rbfI) == null
+                    && gtR.GetField(
+                        "menuTitleFlickerUntil",
+                        rbfI) == null
+                    && gtR.GetField("menuBgRt",
+                        rbfI) != null;
+                Debug.Log("[ElandrulaSmoke] "
+                    + "titleDeadOk=" + titleDeadOk);
             }
             catch
             {
@@ -1899,6 +1918,7 @@ namespace Elandrula.EditorTools
                 introWriteOk = false;
                 spaceCacheOk = false;
                 veinWriteOk = false;
+                titleDeadOk = false;
             }
             // v0.6.106: slow sines ride one
             // wrapped phase (period 200pi; every
@@ -3510,6 +3530,7 @@ namespace Elandrula.EditorTools
                     && introWriteOk
                     && spaceCacheOk
                     && veinWriteOk
+                    && titleDeadOk
                     && slowPhaseOk
                     && steadyTransformOk
                     && lockGuardOk
