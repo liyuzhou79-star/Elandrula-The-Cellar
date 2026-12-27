@@ -1605,6 +1605,40 @@ namespace Elandrula
                 && SilentLoopShouldPlay(
                     target, volume);
         }
+        // v0.6.167 audit: the one music bed
+        // never breaks or restarts between
+        // menu and game (v0.6.34, one shared
+        // source), but the death/win Restart
+        // route reloads the scene, so the
+        // bed died with the old scene and
+        // the new source started the track
+        // from sample 0 after the boot
+        // cover -- the pause-to-menu route
+        // kept it playing through, the
+        // Restart route broke and rewound
+        // it. Restart now captures the
+        // playback position (static, like
+        // introPlayed/flashOn/screamSegIdx)
+        // and the gate seeks the new source
+        // to where the track would have
+        // reached had it kept playing under
+        // the cover. A stopped bed (slider
+        // 0) captures nothing and starts
+        // from 0 on both routes, exactly as
+        // before; cold start has no capture.
+        static int MusicResumeSamples(
+            int captured, float elapsedSec,
+            int frequency, int totalSamples)
+        {
+            if (captured < 0 || frequency <= 0
+                || totalSamples <= 0)
+                return -1;
+            long advance = elapsedSec > 0f
+                ? (long)(elapsedSec * frequency)
+                : 0L;
+            return (int)((captured + advance)
+                % totalSamples);
+        }
         void GateMusicLoop(float target)
         {
             if (musicSrc == null
@@ -1614,7 +1648,21 @@ namespace Elandrula
                 bootMusicPaused);
             if (want && !musicSrc.isPlaying
                 && musicSrc.clip != null)
+            {
                 musicSrc.Play();
+                if (musicResumeSamples >= 0)
+                {
+                    int seek = MusicResumeSamples(
+                        musicResumeSamples,
+                        Time.realtimeSinceStartup
+                            - musicResumeAt,
+                        musicSrc.clip.frequency,
+                        musicSrc.clip.samples);
+                    musicResumeSamples = -1;
+                    if (seek > 0)
+                        musicSrc.timeSamples = seek;
+                }
+            }
             else if (!want && musicSrc.isPlaying)
                 musicSrc.Stop();
         }
@@ -2172,7 +2220,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.166";
+        const string AppVersionFallback = "0.6.167";
         static string AppVersion()
         {
             string v = Application.version;
@@ -2305,6 +2353,12 @@ namespace Elandrula
         // level when the slider moves either way
         float screamGainK = 1f;
         AudioSource screamSrc, musicSrc, stepSrc, sfxSrc;
+        // v0.6.167: music bed position captured
+        // at Restart, consumed by the gate on
+        // the new scene's first Play (see
+        // MusicResumeSamples); -1 = no capture
+        static int musicResumeSamples = -1;
+        static float musicResumeAt;
         // v0.6.3 user: only door + flashlight sounds
         // stay; everything else dormant (code kept
         // for one-by-one re-adding by taste)
@@ -11167,6 +11221,19 @@ namespace Elandrula
 
         void Restart()
         {
+            // v0.6.167: keep the music bed
+            // continuous across the reload
+            // (see MusicResumeSamples)
+            if (musicSrc != null
+                && musicSrc.isPlaying
+                && musicSrc.clip != null)
+            {
+                musicResumeSamples =
+                    musicSrc.timeSamples;
+                musicResumeAt =
+                    Time.realtimeSinceStartup;
+            }
+            else musicResumeSamples = -1;
             Time.timeScale = 1f;
             SceneManager.LoadScene(0);
         }

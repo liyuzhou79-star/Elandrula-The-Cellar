@@ -1734,6 +1734,7 @@ namespace Elandrula.EditorTools
             bool fpsWindowOk = false; // v0.6.163
             bool screamSegOk = false; // v0.6.165
             bool stepAntiRepeatOk = false; // v0.6.166
+            bool musicResumeOk = false; // v0.6.167
             try
             {
                 var gtR = typeof(Elandrula.ElandrulaGame);
@@ -2368,6 +2369,40 @@ namespace Elandrula.EditorTools
                 Debug.Log("[ElandrulaSmoke] "
                     + "stepAntiRepeatOk="
                     + stepAntiRepeatOk);
+                // v0.6.167: the music bed must
+                // stay continuous across the
+                // Restart scene reload like the
+                // menu route: capture field
+                // static, resume position wraps
+                // by the elapsed cover time, no
+                // capture / bad clip = no seek
+                var fMus = gtR.GetField(
+                    "musicResumeSamples", rbfR);
+                var mMus = gtR.GetMethod(
+                    "MusicResumeSamples", rbfR);
+                int MR(int c, float e, int f,
+                        int t) =>
+                    mMus != null ? (int)mMus.Invoke(
+                        null, new object[]
+                        { c, e, f, t }) : -99;
+                musicResumeOk = fMus != null
+                    && fMus.IsStatic
+                    && MR(100, 0f, 44100, 1000)
+                        == 100
+                    && MR(900, 0.5f, 882, 1000)
+                        == 341
+                    && MR(-1, 1f, 44100, 1000)
+                        == -1
+                    && MR(100, 1f, 0, 1000) == -1
+                    && MR(100, -5f, 44100, 1000)
+                        == 100
+                    && bootSrc.Contains(
+                        "musicResumeSamples =")
+                    && bootSrc.Contains(
+                        "musicSrc.timeSamples = seek");
+                Debug.Log("[ElandrulaSmoke] "
+                    + "musicResumeOk="
+                    + musicResumeOk);
                 // v0.6.160: the four Raw tables
                 // only feed the scaled copies at
                 // static init and IntroBoxes is
@@ -2638,6 +2673,7 @@ namespace Elandrula.EditorTools
                 fpsWindowOk = false;
                 screamSegOk = false;
                 stepAntiRepeatOk = false;
+                musicResumeOk = false;
             }
             // v0.6.106: slow sines ride one
             // wrapped phase (period 200pi; every
@@ -4289,6 +4325,7 @@ namespace Elandrula.EditorTools
                     && fpsWindowOk
                     && screamSegOk
                     && stepAntiRepeatOk
+                    && musicResumeOk
                     && slowPhaseOk
                     && steadyTransformOk
                     && lockGuardOk
