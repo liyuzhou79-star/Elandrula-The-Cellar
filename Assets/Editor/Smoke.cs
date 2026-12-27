@@ -2219,6 +2219,35 @@ namespace Elandrula.EditorTools
             {
                 doorSettledOk = false;
             }
+            // v0.6.116: footstep verdict --
+            // clips and source both required;
+            // a failed BuildAudio stage must
+            // not throw in MovePlayer
+            bool stepAudioOk = false;
+            try
+            {
+                var gtS = typeof(Elandrula.ElandrulaGame);
+                var mStep = gtS.GetMethod(
+                    "StepAudioReady",
+                    System.Reflection.BindingFlags
+                        .NonPublic
+                    | System.Reflection.BindingFlags
+                        .Static);
+                bool SA(int n, bool src) =>
+                    mStep != null && (bool)mStep.Invoke(
+                        null, new object[] { n, src });
+                stepAudioOk = mStep != null
+                    && SA(3, true)
+                    && !SA(0, true)
+                    && !SA(3, false)
+                    && !SA(0, false);
+                Debug.Log("[ElandrulaSmoke] "
+                    + "stepAudioOk=" + stepAudioOk);
+            }
+            catch
+            {
+                stepAudioOk = false;
+            }
             bool player = GameObject.Find("Player") != null;
             // v0.6.95: she is inactive in the menu
             // by design (picture menu); Find
@@ -2298,6 +2327,7 @@ namespace Elandrula.EditorTools
                     && awaySpeedOk
                     && introMusicOk
                     && doorSettledOk
+                    && stepAudioOk
                     && shelfCount == 0
                     ? 0 : 2);
         }

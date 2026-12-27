@@ -1382,7 +1382,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.115";
+        const string AppVersionFallback = "0.6.116";
         static string AppVersion()
         {
             string v = Application.version;
@@ -11142,6 +11142,24 @@ namespace Elandrula
                 && knobTurn <= 0f;
         }
 
+        // v0.6.116 audit: boot stages are
+        // fail-soft (BootStage catches), but
+        // MovePlayer dereferenced stepClips
+        // and stepSrc unguarded. A BuildAudio
+        // failure before either was assigned
+        // threw on every stride, and since
+        // MovePlayer runs before interact /
+        // pickup / win / encounter in Update,
+        // the throw soft-locked progression
+        // while walking. Footsteps now need
+        // both clips and source; stride
+        // accounting is unchanged.
+        static bool StepAudioReady(int clipCount,
+            bool hasSource)
+        {
+            return clipCount > 0 && hasSource;
+        }
+
         // v0.6.92 audit: closest point on the XZ
         // segment a->b to point q (pickup sweep)
         static Vector3 SegmentClosestXZ(Vector3 a,
@@ -12491,6 +12509,9 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                     || state == State.Won))
             {
                 veinFadeK -= dt / 0.3f;
+                // v0.6.116: veinImgs may be null
+                // if its build stage failed
+                if (veinImgs != null)
                 foreach (var img in veinImgs)
                     if (img != null)
                         img.color = new Color(0.72f,
@@ -13849,6 +13870,11 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                     // 2.45m vs the nominal 2.25m,
                     // steps ~9% sparse). Carry it.
                     stepAcc -= stride;
+                    if (!StepAudioReady(
+                            stepClips != null
+                                ? stepClips.Length : 0,
+                            stepSrc != null))
+                        goto StepDone; // v0.6.116
                     int idx = UnityEngine.Random.Range(
                         0, stepClips.Length);
                     if (idx == lastStep)
@@ -13980,6 +14006,7 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                     }
                 }
             }
+            StepDone:; // v0.6.116
             // gentle head bob (v0.6.16 audit: phase
             // accumulates and amplitude eases; the old
             // Sin(Time.time*freq) snapped camera y on
@@ -14380,8 +14407,19 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 lbBeatPhase = 0f; // v0.6.99
                 lbAwaySpeed = 0f; // v0.6.104
                 veinRoot.SetActive(true);
-                foreach (var img in veinImgs)
-                    img.color = new Color(0.72f, 0.03f, 0.03f, 0.92f);
+                // v0.6.116 audit: unguarded
+                // veinImgs threw on the seen
+                // frame before lock-on / scream
+                // were armed, and lbSeen was
+                // already true so the block
+                // never re-ran -- stare death
+                // with no lock and no scream.
+                if (veinImgs != null)
+                    foreach (var img in veinImgs)
+                        if (img != null)
+                            img.color = new Color(
+                                0.72f, 0.03f, 0.03f,
+                                0.92f);
                 if (!lbStung)
                 {
                     lbStung = true;
@@ -14484,7 +14522,8 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                     + dt * beatHz * 6.2831853f,
                     6.2831853f); // v0.6.99
                 float pulse = VeinPulse(lbBeatPhase);
-                for (int i = 0; i < veinImgs.Length; i++)
+                for (int i = 0; veinImgs != null
+                    && i < veinImgs.Length; i++)
                 {
                     var img = veinImgs[i];
                     if (img == null) continue;
