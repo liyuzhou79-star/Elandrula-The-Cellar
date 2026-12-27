@@ -1719,6 +1719,7 @@ namespace Elandrula.EditorTools
             bool sliderScrollOk = false; // v0.6.150
             bool templateOk = false; // v0.6.148
             bool doorTierDeadOk = false; // v0.6.148
+            bool counterDeadOk = false; // v0.6.151
             try
             {
                 var gtR = typeof(Elandrula.ElandrulaGame);
@@ -2107,6 +2108,47 @@ namespace Elandrula.EditorTools
                 Debug.Log("[ElandrulaSmoke] "
                     + "doorTierDeadOk="
                     + doorTierDeadOk);
+                // v0.6.151: retired atmosphere
+                // counters stay gone (locals,
+                // so read the production
+                // source in the editor); live
+                // counters beside them stay.
+                string gameSrc = System.IO.File
+                    .ReadAllText(
+                        Application.dataPath
+                        + "/Scripts/"
+                        + "ElandrulaGame.cs");
+                counterDeadOk = true;
+                foreach (string deadName in
+                    new[]
+                    {
+                        "pipeCount", "valveCount",
+                        "flangeCount", "clampCount",
+                        "drainCount", "hookCount",
+                        "rubbleCount", "skirtCount",
+                        "ceilTrimCount",
+                        "cornerGuardCount",
+                        "beadCount", "archCount",
+                        "pilasterCount",
+                        "grilleCount", "nicheCount",
+                        "ventCount", "cofferCount",
+                        "ceilSlotCount",
+                        "chainCount", "slabLipCount",
+                        "courseCount", "patchCount",
+                        "quoinCount",
+                    })
+                    if (gameSrc.Contains(deadName))
+                        counterDeadOk = false;
+                counterDeadOk = counterDeadOk
+                    && gameSrc.Contains(
+                        "stainCount")
+                    && gameSrc.Contains(
+                        "hardwareCount")
+                    && gameSrc.Contains(
+                        "exitMarkCount");
+                Debug.Log("[ElandrulaSmoke] "
+                    + "counterDeadOk="
+                    + counterDeadOk);
             }
             catch
             {
@@ -2123,6 +2165,7 @@ namespace Elandrula.EditorTools
                 sliderScrollOk = false;
                 templateOk = false;
                 doorTierDeadOk = false;
+                counterDeadOk = false;
             }
             // v0.6.106: slow sines ride one
             // wrapped phase (period 200pi; every
@@ -3741,6 +3784,7 @@ namespace Elandrula.EditorTools
                     && sliderScrollOk
                     && templateOk
                     && doorTierDeadOk
+                    && counterDeadOk
                     && slowPhaseOk
                     && steadyTransformOk
                     && lockGuardOk

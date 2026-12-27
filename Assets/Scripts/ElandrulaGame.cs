@@ -1835,7 +1835,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.150";
+        const string AppVersionFallback = "0.6.151";
         static string AppVersion()
         {
             string v = Application.version;
@@ -4636,9 +4636,6 @@ namespace Elandrula
             // ceilings (environment, not furniture):
             // Poly Haven Rusty Metal 02 CC0
             // https://polyhaven.com/a/rusty_metal_02 ---
-            int pipeCount = 0;
-            int valveCount = 0, flangeCount = 0;
-            int clampCount = 0;
             // v0.6.33: pipes/valves/flanges/clamps removed (user: beams only)
             yield return null; // v0.6.5 slice
             // --- v0.1.8 wall crack decals: Poly Haven
@@ -4727,11 +4724,9 @@ namespace Elandrula
                     crackCount++;
                 }
             }
-            int drainCount = 0; // v0.6.4 floor drains removed (user: stray metal plate)
             yield return null; // v0.6.5 slice
             // --- v0.1.9 wall hooks + nail marks (iron
             // geometry, existing rust material) ---
-            int hookCount = 0;
             foreach (var sg in wallSegs)
             {
                 bool horiz = Mathf.Abs(sg[3] - sg[1]) < 0.01f;
@@ -5302,7 +5297,7 @@ namespace Elandrula
             // Openclipart/OpenIconLibrary only cartoon
             // silhouette webs, rejected as off-style.
             // Skipped, not drawn. ---
-            int ceilRingCount = 0, rubbleCount = 0,
+            int ceilRingCount = 0,
                 dustBandCount = 0;
             if (stainMats.Count > 0)
             {
@@ -5476,8 +5471,6 @@ namespace Elandrula
             // license https://polyhaven.com/license).
             // No colliders, no shadow casting, culled
             // with the atmosphere layer. ---
-            int skirtCount = 0, ceilTrimCount = 0,
-                cornerGuardCount = 0;
             // v0.6.33: skirting/ceiling trim/corner guards removed (user: beams only)
             yield return null; // v0.6.5 slice
             // --- v0.3.7 damp sheen: west wettest,
@@ -5488,8 +5481,7 @@ namespace Elandrula
             // raised so the flashlight rakes a wet
             // stone sheen off low walls and floor
             // streaks; dry stone stays matte. ---
-            int wetWallCount = 0, wetFloorCount = 0,
-                beadCount = 0;
+            int wetWallCount = 0, wetFloorCount = 0;
             if (stainMats.Count > 0)
             {
                 var wetWallMatsW = new List<Material>();
@@ -5673,10 +5665,7 @@ namespace Elandrula
             // Wall 001 / Rusty Metal 02 CC0, links in
             // DESIGN v0.3.9); capped, distance-culled,
             // no colliders, nothing blocks the way. ---
-            int archCount = 0, pilasterCount = 0,
-                grilleCount = 0;
             // v0.6.33: corbels/pilasters removed (user: beams only)
-            int nicheCount = 0, ventCount = 0; // v0.6.4 niches/vents removed (user: no windows)
             yield return null; // v0.6.5 slice
             // --- v0.5.2 ceiling layers: room coffer
             // frames, corridor longitudinal dark slot,
@@ -5684,8 +5673,6 @@ namespace Elandrula
             // iron PBR reuse (links in DESIGN v0.5.2);
             // capped, merged, distance-culled, no
             // colliders, no prompt, no fake light. ---
-            int cofferCount = 0, ceilSlotCount = 0,
-                chainCount = 0;
             // v0.6.33: coffer/slot/chain ceiling pieces removed (user: beams only)
             yield return null; // v0.6.5 slice
             // --- v0.4.3 floor damage layers: floor
@@ -5696,7 +5683,7 @@ namespace Elandrula
             // Leaking, links in DESIGN v0.4.3); caps +
             // 26m culling, opaque lips join the v0.4.0
             // merge, no colliders. ---
-            int floorCrackCount = 0, slabLipCount = 0,
+            int floorCrackCount = 0,
                 centreWearCount = 0, doorTreadCount = 0;
             {
                 GameObject FloorQuad(string nm, Vector3 pos,
@@ -6078,8 +6065,6 @@ namespace Elandrula
             // quoins cast + stay unmerged (v0.5.5
             // lesson), no colliders, wall structure
             // untouched. ---
-            int courseCount = 0, patchCount = 0,
-                quoinCount = 0;
             // v0.6.33: coursing/patch/quoin stones removed (user: beams only)
             yield return null; // v0.6.5 slice
             // --- v0.5.9 exit identity: an outer stone
@@ -6288,13 +6273,29 @@ namespace Elandrula
                     ? atmoRad[i] : 32f;
                 atmoOn[i] = true;
             }
+            // v0.6.151 audit: 23 counters of
+            // atmosphere layers retired in
+            // v0.6.4/v0.6.33 (pipes/valves/
+            // flanges/clamps/drains/hooks/
+            // rubble/skirting/trim/guards/
+            // beads/corbels/pilasters/grilles/
+            // niches/vents/coffers/slots/
+            // chains/slab-lips/coursing/patch/
+            // quoins) were never incremented
+            // again; declaration + this log
+            // line were their only readers, so
+            // every boot printed 23 constant
+            // zeroes that read like live
+            // layers. Dead counters and their
+            // log segments removed; the
+            // retired sections' yield slices
+            // and comments stay, so boot
+            // slicing, RNG draws and the built
+            // scene are unchanged.
             Debug.Log("[Elandrula] atmosphere stains="
                 + stainCount
                 + " beams=" + beamCount
-                + " pipes=" + pipeCount
                 + " cracks=" + crackCount
-                + " drains=" + drainCount
-                + " hooks=" + hookCount
                 + " corners=" + cornerCount
                 + " scratches=" + scratchCount
                 + " deadends=" + deadCount
@@ -6303,36 +6304,16 @@ namespace Elandrula
                 + " floorwear=" + floorWearCount
                 + " lockedhints=" + lockedHintCount
                 + " ceilrings=" + ceilRingCount
-                + " rubble=" + rubbleCount
                 + " dustbands=" + dustBandCount
-                + " skirting=" + skirtCount
-                + " ceiltrim=" + ceilTrimCount
-                + " cornerguards=" + cornerGuardCount
                 + " wetwalls=" + wetWallCount
                 + " wetfloors=" + wetFloorCount
-                + " beads=" + beadCount
-                + " arches=" + archCount
-                + " pilasters=" + pilasterCount
-                + " grilles=" + grilleCount
                 + " floorcracks=" + floorCrackCount
-                + " slablips=" + slabLipCount
                 + " centrewear=" + centreWearCount
                 + " doortreads=" + doorTreadCount
                 + " hardware=" + hardwareCount
-                + " valves=" + valveCount
-                + " flanges=" + flangeCount
-                + " clamps=" + clampCount
-                + " niches=" + nicheCount
-                + " vents=" + ventCount
-                + " coffers=" + cofferCount
-                + " ceilslots=" + ceilSlotCount
-                + " chains=" + chainCount
                 + " sills=" + sillCount
                 + " kicks=" + kickCount
                 + " swingarcs=" + swingArcCount
-                + " courselines=" + courseCount
-                + " patchstones=" + patchCount
-                + " quoins=" + quoinCount
                 + " exitmarks=" + exitMarkCount);
         }
 
