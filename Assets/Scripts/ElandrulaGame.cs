@@ -399,12 +399,50 @@ namespace Elandrula
                     new PointerEventData(
                         EventSystem.current)
                     { pointerId = activePointer });
+            ReleaseScrollClaim(); // v0.6.150
             activePointer = int.MinValue;
             dragMode = 3;
         }
 
+        // v0.6.150 audit: slider and page
+        // ownership never met. A horizontal
+        // slider drag claimed nothing on the
+        // parent GuardedScrollRect, so a
+        // second finger could scroll the
+        // pause/settings page under the
+        // slider finger; the slider rides
+        // the content, SetFromPointer reads
+        // local x, and the volume jumped
+        // with the slider finger held still.
+        // The mirror image (page scrolling
+        // under a second finger's slider
+        // drag or tap-set) jumped the same
+        // way. Horizontal drags now claim
+        // the scroll owner for their span,
+        // and a slider drag/tap-set is dead
+        // while another finger owns the page.
+        GuardedScrollRect GuardedParent()
+        {
+            return parentScroll as GuardedScrollRect;
+        }
+        bool ScrollOwnedByOther(int pointerId)
+        {
+            var g = GuardedParent();
+            return g != null
+                && !ElandrulaGame.ScrollBeginAccepted(
+                    g.ActivePointer, pointerId);
+        }
+        void ReleaseScrollClaim()
+        {
+            if (dragMode != 1) return;
+            var g = GuardedParent();
+            if (g != null)
+                g.ReleasePointer(activePointer);
+        }
+
         protected override void OnDisable()
         {
+            ReleaseScrollClaim(); // v0.6.150
             activePointer = int.MinValue;
             dragMode = 3;
             staleCheckAt = -1f; // v0.6.111
@@ -450,6 +488,15 @@ namespace Elandrula
         {
             if (eventData.pointerId != activePointer)
                 return;
+            // v0.6.150: page already scrolling
+            // under another finger -- this
+            // drag is dead, value untouched
+            if (ScrollOwnedByOther(
+                    eventData.pointerId))
+            {
+                dragMode = 3;
+                return;
+            }
             Vector2 d = eventData.position - pressPos;
             if (parentScroll != null
                 && Mathf.Abs(d.y) > Mathf.Abs(d.x))
@@ -460,6 +507,12 @@ namespace Elandrula
             else
             {
                 dragMode = 1;
+                // v0.6.150: hold the page still
+                // for the span of the value drag
+                var g = GuardedParent();
+                if (g != null)
+                    g.ClaimPointer(
+                        eventData.pointerId);
                 SetFromPointer(eventData);
             }
         }
@@ -482,6 +535,8 @@ namespace Elandrula
                 return;
             if (dragMode == 2)
                 parentScroll.OnEndDrag(eventData);
+            else
+                ReleaseScrollClaim(); // v0.6.150
             // v0.6.32 audit: mark drag finished (3),
             // not undecided (0), so a pointer-up
             // arriving after end-drag cannot tap-set
@@ -498,7 +553,11 @@ namespace Elandrula
             activePointer = int.MinValue;
             if (interactable && dragMode == 0
                 && eventData.button
-                    == PointerEventData.InputButton.Left)
+                    == PointerEventData.InputButton.Left
+                // v0.6.150: no tap-set on a page
+                // another finger is scrolling
+                && !ScrollOwnedByOther(
+                    eventData.pointerId))
                 SetFromPointer(eventData);
             base.OnPointerUp(eventData);
         }
@@ -552,6 +611,25 @@ namespace Elandrula
     class GuardedScrollRect : ScrollRect
     {
         int activePointer = int.MinValue;
+        // v0.6.150: a horizontal slider drag
+        // inside this page claims the scroll
+        // owner without scrolling (see
+        // ScrollFriendlySlider), so no second
+        // finger can move the page under it;
+        // release only ever clears its own id.
+        internal int ActivePointer =>
+            activePointer;
+        internal void ClaimPointer(int pointerId)
+        {
+            if (ElandrulaGame.ScrollBeginAccepted(
+                    activePointer, pointerId))
+                activePointer = pointerId;
+        }
+        internal void ReleasePointer(int pointerId)
+        {
+            if (activePointer == pointerId)
+                activePointer = int.MinValue;
+        }
         float staleCheckAt = -1f;
         void OnApplicationFocus(bool hasFocus)
         {
@@ -1757,7 +1835,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.149";
+        const string AppVersionFallback = "0.6.150";
         static string AppVersion()
         {
             string v = Application.version;

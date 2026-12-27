@@ -1716,6 +1716,7 @@ namespace Elandrula.EditorTools
             bool encounterWriteOk = false; // v0.6.146
             bool hideClickOk = false; // v0.6.147
             bool staleClickOk = false; // v0.6.149
+            bool sliderScrollOk = false; // v0.6.150
             bool templateOk = false; // v0.6.148
             bool doorTierDeadOk = false; // v0.6.148
             try
@@ -1986,6 +1987,42 @@ namespace Elandrula.EditorTools
                 Debug.Log("[ElandrulaSmoke] "
                     + "staleClickOk="
                     + staleClickOk);
+                // v0.6.150: slider/page ownership
+                // verdict table (free page and
+                // own claim pass, another
+                // finger's page blocks) plus the
+                // claim/release surface exists
+                var mScrollBegin = gtR.GetMethod(
+                    "ScrollBeginAccepted", rbfS2);
+                bool SB(int owner, int id) =>
+                    mScrollBegin != null
+                    && (bool)mScrollBegin.Invoke(
+                        null,
+                        new object[] { owner, id });
+                var gsrT = gtR.Assembly.GetType(
+                    "Elandrula.GuardedScrollRect");
+                var bfI = System.Reflection
+                    .BindingFlags.NonPublic
+                    | System.Reflection
+                        .BindingFlags.Instance;
+                sliderScrollOk =
+                    mScrollBegin != null
+                    && SB(int.MinValue, 0)
+                    && SB(0, 0)
+                    && !SB(0, 1)
+                    && !SB(1, 0)
+                    && gsrT != null
+                    && gsrT.GetMethod(
+                        "ClaimPointer", bfI) != null
+                    && gsrT.GetMethod(
+                        "ReleasePointer", bfI)
+                        != null
+                    && gsrT.GetProperty(
+                        "ActivePointer", bfI)
+                        != null;
+                Debug.Log("[ElandrulaSmoke] "
+                    + "sliderScrollOk="
+                    + sliderScrollOk);
                 // v0.6.148: prop templates are
                 // destroyed after their clones
                 // land. Group invariant, checked
@@ -2083,6 +2120,7 @@ namespace Elandrula.EditorTools
                 encounterWriteOk = false;
                 hideClickOk = false;
                 staleClickOk = false;
+                sliderScrollOk = false;
                 templateOk = false;
                 doorTierDeadOk = false;
             }
@@ -3700,6 +3738,7 @@ namespace Elandrula.EditorTools
                     && encounterWriteOk
                     && hideClickOk
                     && staleClickOk
+                    && sliderScrollOk
                     && templateOk
                     && doorTierDeadOk
                     && slowPhaseOk
