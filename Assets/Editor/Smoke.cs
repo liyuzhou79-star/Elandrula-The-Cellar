@@ -1731,6 +1731,7 @@ namespace Elandrula.EditorTools
             bool rawTableDeadOk = false; // v0.6.160
             bool hudFadeOk = false; // v0.6.161
             bool coverClickOk = false; // v0.6.162
+            bool fpsWindowOk = false; // v0.6.163
             try
             {
                 var gtR = typeof(Elandrula.ElandrulaGame);
@@ -2313,6 +2314,31 @@ namespace Elandrula.EditorTools
                 Debug.Log("[ElandrulaSmoke] "
                     + "coverClickOk="
                     + coverClickOk);
+                // v0.6.163: FPS window only
+                // while Playing (HUD live);
+                // menu/intro/end publish
+                // nothing into the hidden HUD,
+                // and PointerOwnerGoneNow
+                // routes through the asserted
+                // PointerOwnerGone verdict
+                // (no dead duplicate table).
+                var mFps = gtR.GetMethod(
+                    "FpsWindowLive", rbfS2);
+                bool FW(bool a) =>
+                    mFps != null
+                    && (bool)mFps.Invoke(null,
+                        new object[] { a });
+                fpsWindowOk = mFps != null
+                    && FW(true) && !FW(false)
+                    && bootSrc.Contains(
+                        "FpsWindowLive(")
+                    && bootSrc.Contains(
+                        "return PointerOwnerGone(")
+                    && bootSrc.Contains(
+                        "heldFingerBuf");
+                Debug.Log("[ElandrulaSmoke] "
+                    + "fpsWindowOk="
+                    + fpsWindowOk);
                 // v0.6.160: the four Raw tables
                 // only feed the scaled copies at
                 // static init and IntroBoxes is
@@ -2580,6 +2606,7 @@ namespace Elandrula.EditorTools
                 pauseLeaveOk = false;
                 hudFadeOk = false;
                 coverClickOk = false;
+                fpsWindowOk = false;
             }
             // v0.6.106: slow sines ride one
             // wrapped phase (period 200pi; every
@@ -2843,7 +2870,16 @@ namespace Elandrula.EditorTools
                         bool mouse) =>
                     mGone != null && (bool)mGone.Invoke(
                         null, new object[]
-                            { owner, held, mouse });
+                            { owner, held,
+                              held.Length, mouse });
+                // v0.6.163: stale ids past
+                // heldCount never match
+                bool Gc(int owner, int[] held,
+                        int count) =>
+                    mGone != null && (bool)mGone.Invoke(
+                        null, new object[]
+                            { owner, held, count,
+                              false });
                 var asm = gtP.Assembly;
                 bool HasFocusCb(string typeName)
                 {
@@ -2875,6 +2911,9 @@ namespace Elandrula.EditorTools
                     // mouse owner lives while held
                     && !G(-1, new int[0], true)
                     && G(-1, new int[0], false)
+                    && Gc(1, new[] { 0, 1 }, 1)
+                    && !Gc(1, new[] { 0, 1 }, 2)
+                    && Gc(1, new[] { 0, 1 }, 0)
                     && HasFocusCb("GuardedButton")
                     && HasFocusCb(
                         "ScrollFriendlySlider")
@@ -4208,6 +4247,7 @@ namespace Elandrula.EditorTools
                     && rawTableDeadOk
                     && hudFadeOk
                     && coverClickOk
+                    && fpsWindowOk
                     && slowPhaseOk
                     && steadyTransformOk
                     && lockGuardOk

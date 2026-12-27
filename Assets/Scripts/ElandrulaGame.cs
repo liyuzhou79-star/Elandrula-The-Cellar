@@ -979,9 +979,22 @@ namespace Elandrula
         // the held set. Internal so the three
         // UI components above share the exact
         // decision Smoke asserts.
+        // v0.6.163 audit: this verdict was
+        // dead in the player build -- Smoke
+        // asserted it by reflection while
+        // PointerOwnerGoneNow below
+        // re-implemented the same table
+        // inline, so the asserted copy and
+        // the shipped copy could drift.
+        // Now routes through here with a
+        // reused held-id buffer (heldCount
+        // bounds the live slice; stale ids
+        // past it never match), so the
+        // table Smoke checks is the table
+        // that ships, allocation-free.
         internal static bool PointerOwnerGone(
             int activePointer, int[] heldFingerIds,
-            bool mouseHeld)
+            int heldCount, bool mouseHeld)
         {
             if (activePointer == int.MinValue)
                 return false;
@@ -989,7 +1002,8 @@ namespace Elandrula
                 return !mouseHeld;
             if (heldFingerIds != null)
                 for (int i = 0;
-                    i < heldFingerIds.Length; i++)
+                    i < heldCount
+                    && i < heldFingerIds.Length; i++)
                     if (heldFingerIds[i]
                         == activePointer)
                         return false;
@@ -1093,18 +1107,23 @@ namespace Elandrula
         {
             return !(displacement <= 10f);
         }
+        // v0.6.163: reused held-id slice for
+        // PointerOwnerGone (see there); grows
+        // only if a device ever reports more
+        // simultaneous touches than it holds.
+        static int[] heldFingerBuf = new int[16];
         internal static bool PointerOwnerGoneNow(
             int activePointer)
         {
-            if (activePointer == int.MinValue)
-                return false;
-            if (activePointer < 0)
-                return !Input.GetMouseButton(0);
-            for (int i = 0; i < Input.touchCount; i++)
-                if (Input.GetTouch(i).fingerId
-                    == activePointer)
-                    return false;
-            return true;
+            int n = Input.touchCount;
+            if (n > heldFingerBuf.Length)
+                heldFingerBuf = new int[n];
+            for (int i = 0; i < n; i++)
+                heldFingerBuf[i] =
+                    Input.GetTouch(i).fingerId;
+            return PointerOwnerGone(activePointer,
+                heldFingerBuf, n,
+                Input.GetMouseButton(0));
         }
         // v0.6.117 audit: scroll ownership
         // verdicts (see GuardedScrollRect).
@@ -2080,6 +2099,26 @@ namespace Elandrula
         {
             return !starting;
         }
+        // v0.6.163 audit: the FPS readout
+        // lives in the HUD, but its window
+        // accumulated and published in every
+        // state -- in menu / intro / end the
+        // HUD root is inactive, yet every
+        // 0.5s the window still built the
+        // "NNN FPS" string and rewrote the
+        // hidden text (dirtying it) for a
+        // value StartGameNow then resets
+        // (accumulator, lastFpsShown and
+        // the text) before the first
+        // gameplay window. Accumulate and
+        // publish only while Playing; the
+        // in-game window, its 0.5s cadence
+        // and the paused freeze (dt=0,
+        // Time.time held) are unchanged.
+        static bool FpsWindowLive(bool playing)
+        {
+            return playing;
+        }
         // v0.6.86 audit: a joystick finger
         // that began during the PLAY fade /
         // focus loss and was adopted in game
@@ -2133,7 +2172,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.162";
+        const string AppVersionFallback = "0.6.163";
         static string AppVersion()
         {
             string v = Application.version;
@@ -12232,12 +12271,19 @@ namespace Elandrula
             UpdateDoorThuds(); // v0.5.3
             // fps readout (v0.3.0 audit: paused frames
             // have dt=0 and inflated the count)
-            if (dt > 0f) { fpsAcc += dt; fpsFrames++; }
+            // v0.6.163: HUD hidden outside Playing;
+            // no window, no publish there (see
+            // FpsWindowLive)
+            bool fpsLive = FpsWindowLive(
+                state == State.Playing);
+            if (fpsLive && dt > 0f)
+            { fpsAcc += dt; fpsFrames++; }
             // v0.6.30 audit: fpsShowAt starts at 0, so
             // the first frame after boot published a
             // single-frame instant value as if it were
             // the 0.5s window; require a real window
-            if (Time.time >= fpsShowAt && fpsAcc >= 0.25f)
+            if (fpsLive && Time.time >= fpsShowAt
+                && fpsAcc >= 0.25f)
             {
                 fpsShowAt = Time.time + 0.5f;
                 int fpsShown = Mathf.RoundToInt(
