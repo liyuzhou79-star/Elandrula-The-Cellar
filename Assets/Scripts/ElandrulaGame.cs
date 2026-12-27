@@ -314,16 +314,30 @@ namespace Elandrula
                 || Time.realtimeSinceStartup
                     < staleCheckAt)
                 return;
-            staleCheckAt = -1f;
-            if (Input.touchCount > 0
-                || Input.GetMouseButton(0))
-                return;
             var rt = (RectTransform)transform;
-            if (rt != null
+            bool hover = rt != null
                 && RectTransformUtility
                     .RectangleContainsScreenPoint(
-                        rt, Input.mousePosition))
-                return; // mouse hover keeps the glow
+                        rt, Input.mousePosition);
+            int verdict = ElandrulaGame
+                .WordStaleVerdict(
+                    Input.touchCount,
+                    Input.GetMouseButton(0),
+                    Input.mousePresent, hover);
+            if (verdict == 1)
+            {
+                // v0.6.152 audit: a pointer is
+                // still down somewhere; defer
+                // and re-check instead of
+                // consuming the one-shot check
+                // (see WordStaleVerdict).
+                staleCheckAt =
+                    Time.realtimeSinceStartup
+                    + 0.2f;
+                return;
+            }
+            staleCheckAt = -1f;
+            if (verdict == 2) return;
             ResetVisual();
         }
         void ResetVisual()
@@ -875,6 +889,38 @@ namespace Elandrula
                 int activePointer)
         {
             return activePointer != int.MinValue;
+        }
+        // v0.6.152 audit: the word visual's
+        // stale check (v0.6.111) was one-shot:
+        // if ANY finger was still down 0.2s
+        // after focus regain -- even one
+        // resting elsewhere -- the check
+        // returned and never re-ran, so a word
+        // pressed, backgrounded and released
+        // there kept its press glow and 0.97
+        // scale (hotspot shrunk with it) until
+        // the next press or hide. The button /
+        // slider / scroll stale checks judge
+        // their own owner, whose PointerUp is
+        // still coming; the word judged any
+        // pointer, so it alone could spend
+        // its check. Verdict: 0 reset now,
+        // 1 a pointer is down, defer and
+        // re-check, 2 a real mouse hovers the
+        // word, keep the glow. Hover only
+        // counts with a mouse present: on a
+        // touch-only phone mousePosition can
+        // sit at the last touch point, which
+        // is not a hover.
+        internal static int WordStaleVerdict(
+            int touchCount, bool mouseHeld,
+            bool mousePresent, bool hover)
+        {
+            if (touchCount > 0 || mouseHeld)
+                return 1;
+            if (mousePresent && hover)
+                return 2;
+            return 0;
         }
         internal static bool PointerOwnerGoneNow(
             int activePointer)
@@ -1835,7 +1881,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.151";
+        const string AppVersionFallback = "0.6.152";
         static string AppVersion()
         {
             string v = Application.version;

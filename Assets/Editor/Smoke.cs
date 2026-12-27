@@ -1720,6 +1720,7 @@ namespace Elandrula.EditorTools
             bool templateOk = false; // v0.6.148
             bool doorTierDeadOk = false; // v0.6.148
             bool counterDeadOk = false; // v0.6.151
+            bool wordStaleOk = false; // v0.6.152
             try
             {
                 var gtR = typeof(Elandrula.ElandrulaGame);
@@ -2024,6 +2025,39 @@ namespace Elandrula.EditorTools
                 Debug.Log("[ElandrulaSmoke] "
                     + "sliderScrollOk="
                     + sliderScrollOk);
+                // v0.6.152: word stale-check
+                // verdict table (any pointer
+                // down defers, real-mouse
+                // hover keeps, touch-only
+                // mousePosition on the word
+                // still resets)
+                var mWord = gtR.GetMethod(
+                    "WordStaleVerdict", rbfS2);
+                int WS(int tc, bool mh,
+                    bool mp, bool hv) =>
+                    mWord != null
+                    ? (int)mWord.Invoke(null,
+                        new object[]
+                        { tc, mh, mp, hv })
+                    : -9;
+                wordStaleOk = mWord != null
+                    && WS(1, false, false,
+                        false) == 1
+                    && WS(2, false, true,
+                        true) == 1
+                    && WS(0, true, true,
+                        false) == 1
+                    && WS(0, false, true,
+                        true) == 2
+                    && WS(0, false, false,
+                        true) == 0
+                    && WS(0, false, true,
+                        false) == 0
+                    && WS(0, false, false,
+                        false) == 0;
+                Debug.Log("[ElandrulaSmoke] "
+                    + "wordStaleOk="
+                    + wordStaleOk);
                 // v0.6.148: prop templates are
                 // destroyed after their clones
                 // land. Group invariant, checked
@@ -2166,6 +2200,7 @@ namespace Elandrula.EditorTools
                 templateOk = false;
                 doorTierDeadOk = false;
                 counterDeadOk = false;
+                wordStaleOk = false;
             }
             // v0.6.106: slow sines ride one
             // wrapped phase (period 200pi; every
@@ -3785,6 +3820,7 @@ namespace Elandrula.EditorTools
                     && templateOk
                     && doorTierDeadOk
                     && counterDeadOk
+                    && wordStaleOk
                     && slowPhaseOk
                     && steadyTransformOk
                     && lockGuardOk
