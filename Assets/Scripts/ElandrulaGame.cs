@@ -1593,7 +1593,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.140";
+        const string AppVersionFallback = "0.6.141";
         static string AppVersion()
         {
             string v = Application.version;
@@ -1664,6 +1664,11 @@ namespace Elandrula
             // still doors skip transform writes
             public float lastPivotDeg = float.NaN;
             public float lastKnobDeg = float.NaN;
+            // v0.6.141 audit: cached space-reverb
+            // decay of the two sides (NaN = not
+            // computed yet; see DoorSpaceDecay)
+            public float decayA = float.NaN;
+            public float decayB = float.NaN;
         }
         readonly List<Door> doors = new List<Door>();
         // v0.6.105 audit: OcclusionCountFrom
@@ -8588,14 +8593,29 @@ namespace Elandrula
 
         // v0.2.3 occlusion -> low-pass cutoff + volume
         // scale: open air / one wall / deep through walls
+        // v0.6.141 audit: occlusion low-pass
+        // cutoff by wall count, extracted so
+        // the write below can be change-only
+        // (the creak loop re-applies occlusion
+        // every frame a door swings; the count
+        // usually holds still for the swing)
+        static float OcclusionCutoff(int occ)
+        {
+            return occ == 0 ? 16000f
+                : occ == 1 ? 900f : 450f;
+        }
+
         void ApplyOcclusion(AudioLowPassFilter lp,
             Vector3 src, out float volScale,
             Door exclude = null)
         {
             int occ = OcclusionCount(src, exclude);
-            if (lp != null)
-                lp.cutoffFrequency = occ == 0 ? 16000f
-                    : occ == 1 ? 900f : 450f;
+            if (lp != null
+                && ValueNeedsWrite(
+                    lp.cutoffFrequency,
+                    OcclusionCutoff(occ)))
+                lp.cutoffFrequency =
+                    OcclusionCutoff(occ);
             volScale = occ == 0 ? 1f
                 : occ == 1 ? 0.75f : 0.55f;
         }
@@ -8666,6 +8686,18 @@ namespace Elandrula
         // of the panel, take the far one from the
         // player. Small room short tail, long
         // corridor long tail (SpaceDecay values).
+        // v0.6.141 audit: both sample points are
+        // fixed per door, so both side decays are
+        // constants, yet every call rescanned the
+        // whole Rooms table in SpaceDecay -- and
+        // the creak loop calls this every frame
+        // while a door swings (150-300 full scans
+        // per swing at 144Hz), plus once per door
+        // one-shot / air whoosh. Compute both
+        // sides once, cache on the door, and only
+        // pick the far side per call; values and
+        // side choice are exactly as before
+        // (no player = a side, as before).
         float DoorSpaceDecay(Door d)
         {
             Vector3 n = d.horiz
@@ -8673,16 +8705,17 @@ namespace Elandrula
                 : new Vector3(1f, 0f, 0f);
             Vector3 a = d.pos + n * 1.3f;
             Vector3 b = d.pos - n * 1.3f;
-            Vector3 far = a;
-            if (playerT != null)
+            if (float.IsNaN(d.decayA))
             {
-                float da = (playerT.position - a)
-                    .sqrMagnitude;
-                float db = (playerT.position - b)
-                    .sqrMagnitude;
-                far = da >= db ? a : b;
+                d.decayA = SpaceDecay(a);
+                d.decayB = SpaceDecay(b);
             }
-            return SpaceDecay(far);
+            if (playerT == null) return d.decayA;
+            float da = (playerT.position - a)
+                .sqrMagnitude;
+            float db = (playerT.position - b)
+                .sqrMagnitude;
+            return da >= db ? d.decayA : d.decayB;
         }
 
         Vector3 DoorFarSide(Door d, float dist)
@@ -8716,9 +8749,12 @@ namespace Elandrula
             var src = doorPool[di];
             Vector3 pos = d.pos + Vector3.up * 1.2f;
             src.transform.position = pos;
-            if (doorReverbs[di] != null)
+            if (doorReverbs[di] != null
+                && ValueNeedsWrite(
+                    doorReverbs[di].decayTime,
+                    DoorSpaceDecay(d)))
                 doorReverbs[di].decayTime =
-                    DoorSpaceDecay(d);
+                    DoorSpaceDecay(d); // v0.6.141
             float vs;
             ApplyOcclusion(doorLPs[di], pos, out vs, d);
             src.pitch = pitch;
@@ -8739,9 +8775,12 @@ namespace Elandrula
             var asrc = doorAirPool[ai];
             asrc.transform.position =
                 d.pos + Vector3.up * 1.2f;
-            if (doorAirReverbs[ai] != null)
+            if (doorAirReverbs[ai] != null
+                && ValueNeedsWrite(
+                    doorAirReverbs[ai].decayTime,
+                    DoorSpaceDecay(d)))
                 doorAirReverbs[ai].decayTime =
-                    DoorSpaceDecay(d);
+                    DoorSpaceDecay(d); // v0.6.141
             asrc.pitch = 0.55f * d.pitch;
             asrc.PlayOneShot(whooshClip, 0.07f);
         }
@@ -11964,9 +12003,19 @@ namespace Elandrula
                 {
                     Vector3 cpos = creakDoor.pos
                         + Vector3.up * 1.2f;
-                    doorCreakSrc.transform.position =
-                        cpos;
-                    if (doorCreakReverb != null)
+                    // v0.6.141: same door, same
+                    // spot all swing -- write the
+                    // position / decay on change
+                    // only, like the volume and
+                    // pitch writers below
+                    if (doorCreakSrc.transform
+                            .position != cpos)
+                        doorCreakSrc.transform
+                            .position = cpos;
+                    if (doorCreakReverb != null
+                        && ValueNeedsWrite(
+                            doorCreakReverb.decayTime,
+                            DoorSpaceDecay(creakDoor)))
                         doorCreakReverb.decayTime =
                             DoorSpaceDecay(creakDoor);
                     float cvs;

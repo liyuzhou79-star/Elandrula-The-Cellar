@@ -1707,6 +1707,7 @@ namespace Elandrula.EditorTools
             // long corridor 2.6)
             bool occlusionReuseOk = false;
             bool reverbResetOk = false;
+            bool doorDecayOk = false; // v0.6.141
             try
             {
                 var gtR = typeof(Elandrula.ElandrulaGame);
@@ -1753,16 +1754,73 @@ namespace Elandrula.EditorTools
                     && Mathf.Abs(D(mSpace,
                         new Vector3(0f, 0f, -18f))
                         - 2.6f) < 0.001f;
+                // v0.6.141: door side decays are
+                // cached on the door (computed
+                // once, not rescanned per creak
+                // frame) and the occlusion cutoff
+                // table is unchanged
+                var mCut = gtR.GetMethod(
+                    "OcclusionCutoff", rbfR);
+                float C(int occ) =>
+                    mCut != null ? (float)mCut.Invoke(
+                        null, new object[] { occ })
+                        : -9f;
+                var fDoors = gtR.GetField(
+                    "doors",
+                    System.Reflection.BindingFlags
+                        .NonPublic
+                    | System.Reflection.BindingFlags
+                        .Instance);
+                var doorList = gameR != null
+                    && fDoors != null
+                    ? fDoors.GetValue(gameR)
+                        as System.Collections.IList
+                    : null;
+                var mDecay = gtR.GetMethod(
+                    "DoorSpaceDecay",
+                    System.Reflection.BindingFlags
+                        .NonPublic
+                    | System.Reflection.BindingFlags
+                        .Instance);
+                bool decayCacheOk = false;
+                if (doorList != null
+                    && doorList.Count > 0
+                    && mDecay != null)
+                {
+                    var d0 = doorList[0];
+                    float v1 = (float)mDecay.Invoke(
+                        gameR, new object[] { d0 });
+                    float v2 = (float)mDecay.Invoke(
+                        gameR, new object[] { d0 });
+                    var dt0 = d0.GetType();
+                    float dA = (float)dt0.GetField(
+                        "decayA").GetValue(d0);
+                    float dB = (float)dt0.GetField(
+                        "decayB").GetValue(d0);
+                    decayCacheOk = v1 == v2
+                        && !float.IsNaN(dA)
+                        && !float.IsNaN(dB)
+                        && (v1 == dA || v1 == dB)
+                        && dA >= 0.85f && dA <= 2.6f
+                        && dB >= 0.85f && dB <= 2.6f;
+                }
+                doorDecayOk = C(0) == 16000f
+                    && C(1) == 900f
+                    && C(2) == 450f
+                    && C(5) == 450f
+                    && decayCacheOk;
                 Debug.Log("[ElandrulaSmoke] "
                     + "occlusionReuseOk="
                     + occlusionReuseOk
                     + " reverbResetOk="
-                    + reverbResetOk);
+                    + reverbResetOk
+                    + " doorDecayOk=" + doorDecayOk);
             }
             catch
             {
                 occlusionReuseOk = false;
                 reverbResetOk = false;
+                doorDecayOk = false;
             }
             // v0.6.106: slow sines ride one
             // wrapped phase (period 200pi; every
@@ -3370,6 +3428,7 @@ namespace Elandrula.EditorTools
                     && awaySwipeOk
                     && occlusionReuseOk
                     && reverbResetOk
+                    && doorDecayOk
                     && slowPhaseOk
                     && steadyTransformOk
                     && lockGuardOk
