@@ -2597,6 +2597,59 @@ namespace Elandrula.EditorTools
             {
                 deadCodeOk = false;
             }
+            // v0.6.125: dormant one-shots
+            // (per-step cloth, splash, spawn
+            // omen) must not fire while the
+            // gate disables their sources --
+            // PlayOneShot on a disabled source
+            // logs a warning every step. The
+            // verdict table plus the live
+            // disabled state of both sources.
+            bool dormantCallOk = false;
+            try
+            {
+                var gtC = typeof(
+                    Elandrula.ElandrulaGame);
+                var mCall = gtC.GetMethod(
+                    "DormantOneShotAllowed",
+                    System.Reflection.BindingFlags
+                        .NonPublic
+                    | System.Reflection.BindingFlags
+                        .Static);
+                bool C(bool o) => mCall != null
+                    && (bool)mCall.Invoke(null,
+                        new object[] { o });
+                var gameC = Object
+                    .FindFirstObjectByType<
+                        Elandrula.ElandrulaGame>();
+                var bfC = System.Reflection
+                    .BindingFlags.NonPublic
+                    | System.Reflection.BindingFlags
+                        .Instance;
+                var fBody = gtC.GetField(
+                    "bodySrc", bfC);
+                var fOmen = gtC.GetField(
+                    "omenSrc", bfC);
+                var body = gameC != null
+                    && fBody != null
+                    ? fBody.GetValue(gameC)
+                        as AudioSource : null;
+                var omen = gameC != null
+                    && fOmen != null
+                    ? fOmen.GetValue(gameC)
+                        as AudioSource : null;
+                dormantCallOk = mCall != null
+                    && !C(true) && C(false)
+                    && body != null && !body.enabled
+                    && omen != null && !omen.enabled;
+                Debug.Log("[ElandrulaSmoke] "
+                    + "dormantCallOk="
+                    + dormantCallOk);
+            }
+            catch
+            {
+                dormantCallOk = false;
+            }
             bool player = GameObject.Find("Player") != null;
             // v0.6.95: she is inactive in the menu
             // by design (picture menu); Find
@@ -2685,6 +2738,7 @@ namespace Elandrula.EditorTools
                     && wordGuardOk
                     && retiredCloneOk
                     && deadCodeOk
+                    && dormantCallOk
                     && shelfCount == 0
                     ? 0 : 2);
         }

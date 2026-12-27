@@ -1507,7 +1507,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.124";
+        const string AppVersionFallback = "0.6.125";
         static string AppVersion()
         {
             string v = Application.version;
@@ -11324,6 +11324,27 @@ namespace Elandrula
         {
             return !onlyDoorFlash;
         }
+        // v0.6.125 audit: EnforceAudioGate
+        // mutes + stops + disables the dormant
+        // sources (bodySrc / omenSrc among
+        // them), but three PlayOneShot call
+        // sites never took the gate: the
+        // per-step cloth rustle, the puddle
+        // splash and her spawn omen. Playing
+        // a disabled AudioSource logs "Can
+        // not play a disabled audio source"
+        // every call -- walking spammed that
+        // warning every step (~0.7s) for a
+        // sound the gate already silences.
+        // Same verdict as the collar rustle /
+        // echo / drip layers: dormant
+        // one-shots only fire when the layers
+        // are live.
+        static bool DormantOneShotAllowed(
+            bool onlyDoorFlash)
+        {
+            return !onlyDoorFlash;
+        }
         static float MusicDepthTarget(
             float distSpawn, bool nearLocked)
         {
@@ -14228,7 +14249,9 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                                 playerT.position,
                                 sprint ? 0.85f : 0.6f,
                                 0.9f);
-                            if (dripOneClip != null
+                            if (DormantOneShotAllowed(
+                                    OnlyDoorFlashAudio)
+                                && dripOneClip != null
                                 && bodySrc != null)
                             {
                                 bodySrc.pitch =
@@ -14242,7 +14265,10 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                         // v0.3.2 cloth rustle synced to
                         // the step, alternating pitch by
                         // foot, far under the step itself
-                        if (!steppedIn && bodySrc != null
+                        if (!steppedIn
+                            && DormantOneShotAllowed(
+                                OnlyDoorFlashAudio)
+                            && bodySrc != null
                             && creakWoodClip != null)
                         {
                             bodySrc.pitch =
@@ -15235,7 +15261,9 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 // v0.2.8 omen rustle: barely-there
                 // cloth/air sound at her position,
                 // before she is seen; values unchanged
-                if (omenSrc != null
+                if (DormantOneShotAllowed(
+                        OnlyDoorFlashAudio)
+                    && omenSrc != null
                     && creakWoodClip != null)
                 {
                     omenSrc.transform.position =
