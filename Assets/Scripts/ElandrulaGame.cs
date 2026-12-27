@@ -1089,6 +1089,37 @@ namespace Elandrula
             return Mathf.MoveTowards(cur, target,
                 Mathf.Max(0f, step));
         }
+        // v0.6.132 audit: a live loop only needs
+        // its voice while it is audible now
+        // (volume > 0, incl. the decay tail) or
+        // about to be (target > 0, volume climbs
+        // from 0 on the unchanged curve). Both
+        // exactly 0 = stop the voice instead of
+        // decoding silence all session.
+        static bool SilentLoopShouldPlay(
+            float target, float volume)
+        {
+            return target > 0f || volume > 0f;
+        }
+        // v0.6.132 audit: apply the gate after the
+        // volume writer. Never Play/Stop while
+        // paused: SetEventSourcesPaused froze
+        // the source, Play would sound through
+        // the pause panel and Stop would lose
+        // the resume state; on resume the decay
+        // reaches 0 and the gate stops it then.
+        void GateSilentLoop(AudioSource src,
+            float target)
+        {
+            if (src == null || paused) return;
+            bool want = SilentLoopShouldPlay(
+                target, src.volume);
+            if (want && !src.isPlaying
+                && src.clip != null)
+                src.Play();
+            else if (!want && src.isPlaying)
+                src.Stop();
+        }
         // v0.6.102 audit: the sfx slider only
         // Min-capped the breath/heart/creak
         // loop levels, so raising it in pause
@@ -1507,7 +1538,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.131";
+        const string AppVersionFallback = "0.6.132";
         static string AppVersion()
         {
             string v = Application.version;
@@ -11910,6 +11941,7 @@ namespace Elandrula
                         doorCreakSrc.pitch,
                         creakPitchNext))
                     doorCreakSrc.pitch = creakPitchNext;
+                GateSilentLoop(doorCreakSrc, want);
             }
             // v0.6.62 wall-hung keys: no spin
             // v0.6.129: menu-light toggles gone
@@ -12491,6 +12523,7 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                             breathLP.cutoffFrequency =
                                 breathCutNext;
                     }
+                    GateSilentLoop(breathSrc, bv);
                 }
                 // v0.6.44 heartbeat: only while she is
                 // seen, faster/louder the longer stared
@@ -12522,6 +12555,7 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                                 heartPitchNext))
                             heartSrc.pitch =
                                 heartPitchNext;
+                        GateSilentLoop(heartSrc, hv);
                     }
                 }
             }

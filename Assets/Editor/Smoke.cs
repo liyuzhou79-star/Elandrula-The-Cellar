@@ -2957,6 +2957,80 @@ namespace Elandrula.EditorTools
             {
                 lensDiaOk = false;
             }
+            // v0.6.132: silent live loops (door
+            // creak / breath / heartbeat) must
+            // not hold a decoding voice while
+            // target and volume are both 0. In
+            // the menu all three targets are 0,
+            // so all three sources are stopped
+            // at volume 0; the music bed keeps
+            // playing. Decision table + live
+            // state.
+            bool silentLoopOk = false;
+            try
+            {
+                var gtG = typeof(
+                    Elandrula.ElandrulaGame);
+                var mG = gtG.GetMethod(
+                    "SilentLoopShouldPlay",
+                    System.Reflection.BindingFlags
+                        .NonPublic
+                    | System.Reflection.BindingFlags
+                        .Static);
+                bool G(float tg, float v) =>
+                    mG != null && (bool)mG.Invoke(
+                        null, new object[] { tg, v });
+                var gameG = Object
+                    .FindFirstObjectByType<
+                        Elandrula.ElandrulaGame>();
+                var bfG = System.Reflection
+                    .BindingFlags.NonPublic
+                    | System.Reflection.BindingFlags
+                        .Instance;
+                AudioSource Src(string n)
+                {
+                    var f = gtG.GetField(n, bfG);
+                    return gameG != null && f != null
+                        ? f.GetValue(gameG)
+                            as AudioSource : null;
+                }
+                var creakG = Src("doorCreakSrc");
+                var breathG = Src("breathSrc");
+                var heartG = Src("heartSrc");
+                var musicG = Src("musicSrc");
+                silentLoopOk = mG != null
+                    && !G(0f, 0f) && G(0.1f, 0f)
+                    && G(0f, 0.1f) && G(0.1f, 0.1f)
+                    && creakG != null
+                    && !creakG.isPlaying
+                    && creakG.volume == 0f
+                    && breathG != null
+                    && !breathG.isPlaying
+                    && breathG.volume == 0f
+                    && heartG != null
+                    && !heartG.isPlaying
+                    && heartG.volume == 0f
+                    && musicG != null
+                    && musicG.isPlaying;
+                Debug.Log("[ElandrulaSmoke] "
+                    + "silentLoopOk=" + silentLoopOk
+                    + " creakPlay="
+                    + (creakG != null
+                        && creakG.isPlaying)
+                    + " breathPlay="
+                    + (breathG != null
+                        && breathG.isPlaying)
+                    + " heartPlay="
+                    + (heartG != null
+                        && heartG.isPlaying)
+                    + " musicPlay="
+                    + (musicG != null
+                        && musicG.isPlaying));
+            }
+            catch
+            {
+                silentLoopOk = false;
+            }
             bool player = GameObject.Find("Player") != null;
             // v0.6.95: she is inactive in the menu
             // by design (picture menu); Find
@@ -3052,6 +3126,7 @@ namespace Elandrula.EditorTools
                     && menuDeadOk
                     && flashModelOk
                     && lensDiaOk
+                    && silentLoopOk
                     && shelfCount == 0
                     ? 0 : 2);
         }
