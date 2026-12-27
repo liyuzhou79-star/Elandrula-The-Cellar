@@ -2009,7 +2009,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.156";
+        const string AppVersionFallback = "0.6.157";
         static string AppVersion()
         {
             string v = Application.version;
@@ -6451,6 +6451,19 @@ namespace Elandrula
                     ? atmoRad[i] : 32f;
                 atmoOn[i] = true;
             }
+            // v0.6.157 audit: atmoPosList /
+            // atmoRad were build scaffolding
+            // for MergeAtmosphere and the
+            // freeze above; the cull sweep
+            // reads only the parallel arrays,
+            // so both lists (~725 entries)
+            // duplicated them resident all
+            // session. Release the backing
+            // arrays now the copy is frozen.
+            atmoPosList.Clear();
+            atmoPosList.TrimExcess();
+            atmoRad.Clear();
+            atmoRad.TrimExcess();
             // v0.6.151 audit: 23 counters of
             // atmosphere layers retired in
             // v0.6.4/v0.6.33 (pipes/valves/
@@ -7703,11 +7716,30 @@ namespace Elandrula
                                     <Renderer>(true))
                                 rendF.shadowCastingMode =
                                     ShadowCastingMode.Off;
+                            // v0.6.157 audit: the
+                            // geometry fallback was
+                            // only hidden once the
+                            // model landed, and
+                            // nothing ever re-shows
+                            // it (a restart reloads
+                            // the scene and
+                            // rebuilds it) -- a dead
+                            // hierarchy resident
+                            // under the held root
+                            // all session, the next
+                            // layer of the v0.6.148
+                            // template leak.
+                            // Destroy it on the
+                            // same landed verdict
+                            // that hid it; load
+                            // failure keeps the
+                            // geometry exactly.
+                            // The lens disc is a
+                            // sibling, untouched.
                             var fbF = heldFlashT
                                 .Find("Fallback");
                             if (fbF != null)
-                                fbF.gameObject
-                                    .SetActive(false);
+                                Destroy(fbF.gameObject);
                             if (heldLensT != null)
                             {
                                 heldLensT.localPosition =
@@ -7749,10 +7781,12 @@ namespace Elandrula
                 if (!PlaceModelByHeight(t,
                     books[i].transform.Find("Model"),
                     0.62f)) continue;
+                // v0.6.157: destroy, not hide
+                // (see held flashlight above)
                 var fb = books[i].transform
                     .Find("Fallback");
                 if (fb != null)
-                    fb.gameObject.SetActive(false);
+                    Destroy(fb.gameObject);
             }
             for (int i = 0; i < keys.Count; i++)
             {
@@ -7761,10 +7795,12 @@ namespace Elandrula
                 if (!PlaceModelByHeight(t,
                     keys[i].transform.Find("Model"),
                     0.42f)) continue;
+                // v0.6.157: destroy, not hide
+                // (see held flashlight above)
                 var fb = keys[i].transform
                     .Find("Fallback");
                 if (fb != null)
-                    fb.gameObject.SetActive(false);
+                    Destroy(fb.gameObject);
             }
             DestroyTemplate(bookEye);
             DestroyTemplate(bookCross);

@@ -1725,6 +1725,7 @@ namespace Elandrula.EditorTools
             bool pipeDeadOk = false; // v0.6.154
             bool bootLoopOk = false; // v0.6.155
             bool sliderPageMovedOk = false; // v0.6.156
+            bool fallbackDeadOk = false; // v0.6.157
             try
             {
                 var gtR = typeof(Elandrula.ElandrulaGame);
@@ -2264,6 +2265,82 @@ namespace Elandrula.EditorTools
                     + (tmplAlive[1] ? "B" : "-")
                     + (tmplAlive[2] ? "H" : "-")
                     + (tmplAlive[3] ? "E" : "-"));
+                // v0.6.157: geometry fallbacks
+                // are destroyed once their model
+                // clone lands (invariant: a root
+                // whose Model holder has a clone
+                // child must have no Fallback;
+                // roots whose async load has not
+                // landed keep theirs), and the
+                // atmo build lists are released
+                // after the cull freeze.
+                {
+                    var bfFb = System.Reflection
+                        .BindingFlags.NonPublic
+                        | System.Reflection
+                            .BindingFlags.Instance;
+                    System.Collections.IList
+                        GetList(string n)
+                    {
+                        var f = gtR.GetField(n, bfFb);
+                        return gameR != null
+                            && f != null
+                            ? f.GetValue(gameR)
+                                as System.Collections
+                                    .IList
+                            : null;
+                    }
+                    bool RootOk(Transform root)
+                    {
+                        if (root == null) return false;
+                        var model = root.Find("Model");
+                        bool landed = model != null
+                            && model.childCount > 0;
+                        return !landed
+                            || root.Find("Fallback")
+                                == null;
+                    }
+                    fallbackDeadOk = gameR != null;
+                    foreach (var n in new[]
+                        { "books", "keys" })
+                    {
+                        var list = GetList(n);
+                        if (list == null
+                            || list.Count == 0)
+                            fallbackDeadOk = false;
+                        else
+                            foreach (var item in list)
+                            {
+                                var go = item
+                                    as GameObject;
+                                if (go == null
+                                    || !RootOk(
+                                        go.transform))
+                                    fallbackDeadOk
+                                        = false;
+                            }
+                    }
+                    var fHeld = gtR.GetField(
+                        "heldFlashT", bfFb);
+                    var heldT = gameR != null
+                        && fHeld != null
+                        ? fHeld.GetValue(gameR)
+                            as Transform
+                        : null;
+                    if (!RootOk(heldT))
+                        fallbackDeadOk = false;
+                    var posList = GetList(
+                        "atmoPosList");
+                    var radList = GetList("atmoRad");
+                    if (posList == null
+                        || posList.Count != 0
+                        || radList == null
+                        || radList.Count != 0)
+                        fallbackDeadOk = false;
+                    Debug.Log("[ElandrulaSmoke] "
+                        + "fallbackDeadOk="
+                        + fallbackDeadOk);
+                }
                 // v0.6.148: Door.tier dead field
                 // stays gone; the live Door
                 // fields beside it stay.
@@ -2347,6 +2424,7 @@ namespace Elandrula.EditorTools
                 sliderGlideOk = false;
                 pipeDeadOk = false;
                 sliderPageMovedOk = false;
+                fallbackDeadOk = false;
             }
             // v0.6.106: slow sines ride one
             // wrapped phase (period 200pi; every
@@ -3470,8 +3548,10 @@ namespace Elandrula.EditorTools
                     && heldF != null
                     && heldF.transform.Find("Model")
                         != null
-                    && heldF.transform
-                        .Find("Fallback") != null
+                    // v0.6.157: Fallback is
+                    // destroyed once the model
+                    // lands; presence is no
+                    // longer required
                     && heldF.transform
                         .Find("HeldLens") != null;
                 Debug.Log("[ElandrulaSmoke] "
@@ -3967,6 +4047,7 @@ namespace Elandrula.EditorTools
                     && pipeDeadOk
                     && bootLoopOk
                     && sliderPageMovedOk
+                    && fallbackDeadOk
                     && slowPhaseOk
                     && steadyTransformOk
                     && lockGuardOk
