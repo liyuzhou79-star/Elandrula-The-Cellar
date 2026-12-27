@@ -1620,7 +1620,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.142";
+        const string AppVersionFallback = "0.6.143";
         static string AppVersion()
         {
             string v = Application.version;
@@ -1997,6 +1997,11 @@ namespace Elandrula
             new List<AudioSource>();
         int dripPoolIdx;
         float nextDripAt = 4f, exertion, reverbDecay = 1.4f;
+        // v0.6.143 audit: SpaceDecay target cache
+        // (see SpaceDecayCacheHit)
+        bool spaceDecayCacheValid;
+        float spaceDecayCacheX, spaceDecayCacheZ;
+        float spaceDecayCacheVal;
         // v0.2.0 dynamic-resolution performance guard:
         // native renderScale 1.0; only sustained low fps
         // (>3s under ~45) steps down to min 0.85, recovers
@@ -8473,6 +8478,24 @@ namespace Elandrula
         // v0.6.105: static (only reads the Rooms
         // table) so the run-start reset below and
         // Smoke share the exact same decay values
+        // v0.6.143 audit: the space-reverb block
+        // rescanned all 84 Rooms rects every
+        // Playing frame, including standing
+        // still (the stillness mechanic rewards
+        // exactly that) and pause (dt=0, the
+        // ease cannot move) -- SpaceDecay is a
+        // pure function of xz only, so an
+        // unchanged xz cannot change the
+        // target. Exact-equality hit rule, same
+        // family as v0.6.140/141; moving frames
+        // miss and recompute, values identical.
+        static bool SpaceDecayCacheHit(bool valid,
+            float cacheX, float cacheZ,
+            float x, float z)
+        {
+            return valid && cacheX == x
+                && cacheZ == z;
+        }
         static float SpaceDecay(Vector3 p)
         {
             float best = 1.1f;
@@ -12555,9 +12578,27 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             // v0.1.8 space reverb follows the player:
             // corridors ring, small rooms stay闷
             if (stepReverb != null
+                && playerT != null // v0.6.143
                 && state == State.Playing)
             {
-                float target = SpaceDecay(playerT.position);
+                // v0.6.143: unchanged xz reuses
+                // the cached target (see
+                // SpaceDecayCacheHit)
+                Vector3 sp = playerT.position;
+                float target;
+                if (SpaceDecayCacheHit(
+                        spaceDecayCacheValid,
+                        spaceDecayCacheX,
+                        spaceDecayCacheZ, sp.x, sp.z))
+                    target = spaceDecayCacheVal;
+                else
+                {
+                    target = SpaceDecay(sp);
+                    spaceDecayCacheValid = true;
+                    spaceDecayCacheX = sp.x;
+                    spaceDecayCacheZ = sp.z;
+                    spaceDecayCacheVal = target;
+                }
                 reverbDecay = Mathf.MoveTowards(reverbDecay,
                     target, dt * 0.7f);
                 // v0.6.100: change-only (see

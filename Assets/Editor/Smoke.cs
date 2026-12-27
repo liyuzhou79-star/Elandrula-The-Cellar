@@ -1709,6 +1709,7 @@ namespace Elandrula.EditorTools
             bool reverbResetOk = false;
             bool doorDecayOk = false; // v0.6.141
             bool introWriteOk = false; // v0.6.142
+            bool spaceCacheOk = false; // v0.6.143
             try
             {
                 var gtR = typeof(Elandrula.ElandrulaGame);
@@ -1844,6 +1845,23 @@ namespace Elandrula.EditorTools
                     && AW(true, false);
                 Debug.Log("[ElandrulaSmoke] "
                     + "introWriteOk=" + introWriteOk);
+                // v0.6.143: space-decay cache hits
+                // only on valid + exact same xz
+                var mHit = gtR.GetMethod(
+                    "SpaceDecayCacheHit", rbfR);
+                bool Hit(bool v, float cx, float cz,
+                        float x, float z) =>
+                    mHit != null && (bool)mHit.Invoke(
+                        null, new object[]
+                            { v, cx, cz, x, z });
+                spaceCacheOk = mHit != null
+                    && Hit(true, 1.5f, -25f, 1.5f, -25f)
+                    && !Hit(true, 1.5f, -25f, 1.6f, -25f)
+                    && !Hit(true, 1.5f, -25f, 1.5f, -24f)
+                    && !Hit(false, 1.5f, -25f, 1.5f, -25f)
+                    && Hit(true, 0f, 0f, 0f, 0f);
+                Debug.Log("[ElandrulaSmoke] "
+                    + "spaceCacheOk=" + spaceCacheOk);
             }
             catch
             {
@@ -1851,6 +1869,7 @@ namespace Elandrula.EditorTools
                 reverbResetOk = false;
                 doorDecayOk = false;
                 introWriteOk = false;
+                spaceCacheOk = false;
             }
             // v0.6.106: slow sines ride one
             // wrapped phase (period 200pi; every
@@ -3460,6 +3479,7 @@ namespace Elandrula.EditorTools
                     && reverbResetOk
                     && doorDecayOk
                     && introWriteOk
+                    && spaceCacheOk
                     && slowPhaseOk
                     && steadyTransformOk
                     && lockGuardOk
