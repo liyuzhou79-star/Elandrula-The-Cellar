@@ -2462,6 +2462,45 @@ namespace Elandrula.EditorTools
             {
                 flashDeadOk = false;
             }
+            // v0.6.122: menu word buttons
+            // (PLAY/HELP/SETTINGS/Quit + two
+            // Back) must carry the same
+            // GuardedButton click rules as
+            // every other button -- drag out
+            // past 50px and back must not
+            // fire (Quit quit the app), and a
+            // second finger must not click
+            // twice. All six, none plain.
+            bool wordGuardOk = false;
+            try
+            {
+                int wordTotal = 0, wordGuarded = 0;
+                foreach (var go in Object
+                    .FindObjectsByType<GameObject>(
+                        FindObjectsInactive.Include,
+                        FindObjectsSortMode.None))
+                {
+                    if (go.name != "WordButton")
+                        continue;
+                    var btn = go.GetComponent<
+                        UnityEngine.UI.Button>();
+                    if (btn == null) continue;
+                    wordTotal++;
+                    if (btn.GetType().Name
+                        == "GuardedButton")
+                        wordGuarded++;
+                }
+                wordGuardOk = wordTotal >= 6
+                    && wordGuarded == wordTotal;
+                Debug.Log("[ElandrulaSmoke] "
+                    + "wordGuardOk=" + wordGuardOk
+                    + " guarded=" + wordGuarded
+                    + "/" + wordTotal);
+            }
+            catch
+            {
+                wordGuardOk = false;
+            }
             bool player = GameObject.Find("Player") != null;
             // v0.6.95: she is inactive in the menu
             // by design (picture menu); Find
@@ -2547,6 +2586,7 @@ namespace Elandrula.EditorTools
                     && stageGuardOk
                     && deadSimOk
                     && flashDeadOk
+                    && wordGuardOk
                     && shelfCount == 0
                     ? 0 : 2);
         }

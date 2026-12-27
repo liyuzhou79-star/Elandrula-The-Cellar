@@ -1505,7 +1505,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.121";
+        const string AppVersionFallback = "0.6.122";
         static string AppVersion()
         {
             string v = Application.version;
@@ -9398,9 +9398,24 @@ namespace Elandrula
             UnityEngine.Events.UnityAction onClick,
             bool spanAnchors = false)
         {
+            // v0.6.122 audit: word buttons were
+            // plain Buttons, the one group without
+            // the GuardedButton click rules every
+            // other button follows (v0.6.50/53/
+            // 79/87): press Quit, slide off to
+            // cancel, slide back and release --
+            // uGUI only checks the release lands
+            // on the same object, so the app quit
+            // anyway; same drag-return started
+            // the game from PLAY, and a second
+            // finger clicked twice. Same guard
+            // as MakeButton; hotspot, press glow
+            // and punch below are unchanged, and
+            // a plain tap (<50px drift) behaves
+            // exactly as before.
             var go = new GameObject("WordButton",
                 typeof(RectTransform), typeof(Image),
-                typeof(Button));
+                typeof(GuardedButton));
             go.transform.SetParent(parent, false);
             var rt = go.GetComponent<RectTransform>();
             if (spanAnchors)
