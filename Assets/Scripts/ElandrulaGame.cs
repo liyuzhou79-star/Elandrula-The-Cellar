@@ -1507,7 +1507,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.126";
+        const string AppVersionFallback = "0.6.127";
         static string AppVersion()
         {
             string v = Application.version;
@@ -1594,7 +1594,7 @@ namespace Elandrula
 
         // look-back encounter (values carried over from gen-1 v3.41)
         bool lbActive, lbSeen, lbStung;
-        float lbNextAt = -1f, lbStare, lbAge, lbSide, lbTilt, lbTiltDir = 1f;
+        float lbNextAt = -1f, lbStare, lbAge, lbSide, lbTiltDir = 1f; // v0.6.127 audit: lbTilt write-only, removed; lbTiltDir kept (Random draw)
         float lbSeenAt = -1f, lbScreamAt = -1f, veinFadeK;
         // v0.6.51 audit: gap start / spawn-fail retry
         // gate / twitch phase / frozen glide vector /
@@ -1716,7 +1716,8 @@ namespace Elandrula
         Light menuFillLight, menuTopLight;
         // v0.2.5 menu head presence: slow breath bob +
         // rare small tilt-and-hold (no body, no jump)
-        float menuTilt, menuTiltTarget, menuTiltHoldUntil;
+        // v0.6.127 audit: menuTilt trio declared
+        // and never read or written; removed.
         // v0.6.124 audit: two menu-head
         // fields were declared and never
         // read or written (menu head is
@@ -1830,11 +1831,8 @@ namespace Elandrula
             new List<float>();
         readonly List<Vector3> pipeDripPts =
             new List<Vector3>();
-        GameObject[] rippleGo;
-        Material[] rippleMats;
-        float[] rippleAge, rippleDur, rippleMax;
-        int rippleIdx;
-        Mesh rippleMesh;
+        // v0.6.127 audit: ripple pool fields
+        // removed with the retired chain.
         ParticleSystem dust;
         bool dustOn; // v0.6.81 beam dust emission state
         // v0.5.8 cold breath mist: faint exhale fog
@@ -10682,13 +10680,6 @@ namespace Elandrula
             regionSat = 0f; // v0.6.13 audit
             flashSputterUntil = 0f;
             musicDuckUntil = 0f;
-            if (rippleGo != null)
-                for (int i = 0; i < rippleGo.Length; i++)
-                {
-                    rippleAge[i] = 99f;
-                    if (rippleGo[i] != null)
-                        rippleGo[i].SetActive(false);
-                }
             wasSprinting = false;
             nextCullAt = 0f; // v0.5.0 cull refresh
             // v0.5.0 audit: new-system residue
@@ -11785,112 +11776,12 @@ namespace Elandrula
         }
 
         // ---------- per-frame ----------
-        // v0.3.4 pooled ripple rings on puddles
-        void EnsureRipples()
-        {
-            if (rippleGo != null) return;
-            const int seg = 40;
-            var verts = new Vector3[seg * 2];
-            var tris = new int[seg * 6];
-            for (int i = 0; i < seg; i++)
-            {
-                float a = i * Mathf.PI * 2f / seg;
-                float ca = Mathf.Cos(a), sa = Mathf.Sin(a);
-                verts[i * 2] = new Vector3(
-                    ca * 0.82f, 0f, sa * 0.82f);
-                verts[i * 2 + 1] = new Vector3(ca, 0f, sa);
-                int j = (i + 1) % seg;
-                tris[i * 6] = i * 2;
-                tris[i * 6 + 1] = j * 2;
-                tris[i * 6 + 2] = i * 2 + 1;
-                tris[i * 6 + 3] = j * 2;
-                tris[i * 6 + 4] = j * 2 + 1;
-                tris[i * 6 + 5] = i * 2 + 1;
-            }
-            rippleMesh = new Mesh();
-            rippleMesh.vertices = verts;
-            rippleMesh.triangles = tris;
-            rippleMesh.RecalculateNormals();
-            rippleGo = new GameObject[24];
-            rippleMats = new Material[24];
-            rippleAge = new float[24];
-            rippleDur = new float[24];
-            rippleMax = new float[24];
-            for (int i = 0; i < 24; i++)
-            {
-                var go = new GameObject("Ripple");
-                go.transform.SetParent(transform, false);
-                var mf = go.AddComponent<MeshFilter>();
-                mf.sharedMesh = rippleMesh;
-                var mr = go.AddComponent<MeshRenderer>();
-                var m = new Material(Shader.Find(
-                    "Universal Render Pipeline/Unlit"));
-                m.SetFloat("_Surface", 1f);
-                m.SetInt("_SrcBlend", (int)UnityEngine
-                    .Rendering.BlendMode.SrcAlpha);
-                m.SetInt("_DstBlend", (int)UnityEngine
-                    .Rendering.BlendMode.OneMinusSrcAlpha);
-                m.SetInt("_ZWrite", 0);
-                m.renderQueue = 3006;
-                m.color = new Color(0.55f, 0.68f, 0.8f, 0f);
-                mr.sharedMaterial = m;
-                mr.shadowCastingMode =
-                    ShadowCastingMode.Off;
-                mr.receiveShadows = false;
-                go.SetActive(false);
-                rippleGo[i] = go;
-                rippleMats[i] = m;
-                rippleAge[i] = 99f;
-                rippleDur[i] = 1f;
-            }
-        }
-        void SpawnRipple(Vector3 pos, float maxR,
-            float dur)
-        {
-            return; // v0.6.3 ripples removed with puddles
-            // far ripples are invisible in the dark:
-            // skip spawning beyond flashlight range
-            if (playerT != null && state == State.Playing)
-            {
-                float dx = pos.x - playerT.position.x;
-                float dz = pos.z - playerT.position.z;
-                if (dx * dx + dz * dz > 400f) return;
-            }
-            EnsureRipples();
-            int i = rippleIdx;
-            rippleIdx = (rippleIdx + 1) % rippleGo.Length;
-            rippleGo[i].transform.position =
-                new Vector3(pos.x, 0.03f, pos.z);
-            rippleGo[i].transform.localScale =
-                new Vector3(0.05f, 1f, 0.05f);
-            rippleGo[i].SetActive(true);
-            rippleAge[i] = 0f;
-            rippleDur[i] = dur;
-            rippleMax[i] = maxR;
-        }
-        void UpdateRipples(float dt)
-        {
-            if (rippleGo == null) return;
-            for (int i = 0; i < rippleGo.Length; i++)
-            {
-                if (rippleAge[i] >= rippleDur[i]) continue;
-                rippleAge[i] += dt;
-                float k = Mathf.Clamp01(
-                    rippleAge[i] / rippleDur[i]);
-                if (k >= 1f)
-                {
-                    rippleGo[i].SetActive(false);
-                    continue;
-                }
-                float r = Mathf.Lerp(0.05f, rippleMax[i],
-                    1f - (1f - k) * (1f - k));
-                rippleGo[i].transform.localScale =
-                    new Vector3(r, 1f, r);
-                var c = rippleMats[i].color;
-                c.a = 0.5f * (1f - k) * (1f - k);
-                rippleMats[i].color = c;
-            }
-        }
+        // v0.6.127 audit: retired ripple
+        // chain removed whole. Puddles were
+        // removed in v0.6.3; the spawn method
+        // returned on its first line, the pool
+        // was never built, and its update ran
+        // a null check every frame.
         // v0.6.61 perf (36 FPS audit): the two
         // full-screen fade images drew every frame
         // even at alpha 0 (two full-screen
@@ -11969,7 +11860,6 @@ namespace Elandrula
                 ? Mathf.Repeat(Time.time,
                     Mathf.PI * 200f)
                 : SlowPhaseNext(slowPhase, dt);
-            UpdateRipples(dt);
             UpdateEchoes(); // v0.4.2
             UpdateDoorThuds(); // v0.5.3
             // fps readout (v0.3.0 audit: paused frames
@@ -13281,12 +13171,9 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                     (state == State.Menu ? 0.32f
                         : 0.55f + stillK * 0.3f)
                     * dripVol);
-                if (rippleOn)
-                    SpawnRipple(rippleAt
-                        + new Vector3(
-                            RRange(-0.15f, 0.15f), 0f,
-                            RRange(-0.15f, 0.15f)),
-                        RRange(0.35f, 0.55f), 1.1f);
+                // v0.6.127 audit: retired ripple
+                // call removed; drip placement
+                // above unchanged.
             }
             // v0.1.6 distant ambient events while playing;
             // v0.1.7 also in the menu corridor;
@@ -14283,10 +14170,6 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                         // + splash layered on the wet step
                         if (steppedIn)
                         {
-                            SpawnRipple(
-                                playerT.position,
-                                sprint ? 0.85f : 0.6f,
-                                0.9f);
                             if (DormantOneShotAllowed(
                                     OnlyDoorFlashAudio)
                                 && dripOneClip != null
@@ -14359,7 +14242,6 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             lbAge = 0f;
             lbSide = 0f;
             lbStung = false;
-            lbTilt = 0f;
             lbFade = -1f;
             lbSeenAt = -1f; lbScreamAt = -1f;
             lbRetryUntil = 0f; lbTwPhase = 0f; // v0.6.51
@@ -14390,7 +14272,6 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             lbAge = 0f;
             lbSide = 0f;
             lbStung = false;
-            lbTilt = 0f;
             // v0.6.38 escape: blood withdraws in 0.3s
             // (fade driven in Update), FOV/dispersion
             // ease back, music returns after the gap
@@ -15286,7 +15167,6 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 lbStare = 0f;
                 lbAge = 0f;
                 lbSide = 0f;
-                lbTilt = 0f;
                 lbTwPhase = 0f; // v0.6.51
                 lbLocking = false; lbLockT = 0f; // v0.6.60
             lbAwaySpeed = 0f; // v0.6.104

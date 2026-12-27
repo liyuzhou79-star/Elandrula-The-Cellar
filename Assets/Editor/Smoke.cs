@@ -2711,6 +2711,57 @@ namespace Elandrula.EditorTools
             {
                 dormantClipOk = false;
             }
+            // v0.6.127: retired ripple chain
+            // (puddles removed v0.6.3) and the
+            // menuTilt/lbTilt dead fields must
+            // stay gone from the production type.
+            bool rippleDeadOk = false;
+            try
+            {
+                var gtR = typeof(
+                    Elandrula.ElandrulaGame);
+                var bfR = System.Reflection
+                    .BindingFlags.NonPublic
+                    | System.Reflection.BindingFlags
+                        .Instance
+                    | System.Reflection.BindingFlags
+                        .Static;
+                rippleDeadOk =
+                    gtR.GetMethod("EnsureRipples",
+                        bfR) == null
+                    && gtR.GetMethod("SpawnRipple",
+                        bfR) == null
+                    && gtR.GetMethod("UpdateRipples",
+                        bfR) == null
+                    && gtR.GetField("rippleGo",
+                        bfR) == null
+                    && gtR.GetField("rippleMats",
+                        bfR) == null
+                    && gtR.GetField("rippleAge",
+                        bfR) == null
+                    && gtR.GetField("rippleDur",
+                        bfR) == null
+                    && gtR.GetField("rippleMax",
+                        bfR) == null
+                    && gtR.GetField("rippleIdx",
+                        bfR) == null
+                    && gtR.GetField("rippleMesh",
+                        bfR) == null
+                    && gtR.GetField("menuTilt",
+                        bfR) == null
+                    && gtR.GetField("menuTiltTarget",
+                        bfR) == null
+                    && gtR.GetField(
+                        "menuTiltHoldUntil", bfR) == null
+                    && gtR.GetField("lbTilt",
+                        bfR) == null;
+                Debug.Log("[ElandrulaSmoke] "
+                    + "rippleDeadOk=" + rippleDeadOk);
+            }
+            catch
+            {
+                rippleDeadOk = false;
+            }
             bool player = GameObject.Find("Player") != null;
             // v0.6.95: she is inactive in the menu
             // by design (picture menu); Find
@@ -2801,6 +2852,7 @@ namespace Elandrula.EditorTools
                     && deadCodeOk
                     && dormantCallOk
                     && dormantClipOk
+                    && rippleDeadOk
                     && shelfCount == 0
                     ? 0 : 2);
         }
