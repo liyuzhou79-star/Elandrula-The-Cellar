@@ -3120,6 +3120,36 @@ namespace Elandrula.EditorTools
             {
                 musicGateOk = false;
             }
+            // v0.6.135: live one-shot silent
+            // gate. Decision table: slider 0 (or
+            // below, unreachable via CleanVol)
+            // never starts, any positive value
+            // starts exactly as before.
+            bool silentOneShotOk = false;
+            try
+            {
+                var mO = typeof(
+                    Elandrula.ElandrulaGame)
+                    .GetMethod(
+                        "SilentOneShotAllowed",
+                        System.Reflection.BindingFlags
+                            .NonPublic
+                        | System.Reflection.BindingFlags
+                            .Static);
+                bool O(float v) =>
+                    mO != null && (bool)mO.Invoke(
+                        null, new object[] { v });
+                silentOneShotOk = mO != null
+                    && !O(0f) && !O(-0.5f)
+                    && O(0.001f) && O(0.5f) && O(1f);
+                Debug.Log("[ElandrulaSmoke] "
+                    + "silentOneShotOk="
+                    + silentOneShotOk);
+            }
+            catch
+            {
+                silentOneShotOk = false;
+            }
             bool player = GameObject.Find("Player") != null;
             // v0.6.95: she is inactive in the menu
             // by design (picture menu); Find
@@ -3218,6 +3248,7 @@ namespace Elandrula.EditorTools
                     && silentLoopOk
                     && deadFieldOk
                     && musicGateOk
+                    && silentOneShotOk
                     && shelfCount == 0
                     ? 0 : 2);
         }

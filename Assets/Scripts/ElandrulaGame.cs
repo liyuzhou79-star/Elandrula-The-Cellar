@@ -1150,6 +1150,20 @@ namespace Elandrula
             else if (!want && musicSrc.isPlaying)
                 musicSrc.Stop();
         }
+        // v0.6.135 audit: live one-shot silent
+        // gate (see design card). Every live
+        // one-shot source carries sfxVol in its
+        // volume, so at slider 0 the start is
+        // pure silent decode; skip it. Unlike
+        // loops there is no later restart: an
+        // event that fell in the muted window
+        // does not replay its tail when the
+        // slider comes back up.
+        static bool SilentOneShotAllowed(
+            float sfxVolume)
+        {
+            return sfxVolume > 0f;
+        }
         // v0.6.102 audit: the sfx slider only
         // Min-capped the breath/heart/creak
         // loop levels, so raising it in pause
@@ -1568,7 +1582,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.134";
+        const string AppVersionFallback = "0.6.135";
         static string AppVersion()
         {
             string v = Application.version;
@@ -8666,6 +8680,8 @@ namespace Elandrula
         void PlaySfx(AudioClip clip, float vol = 1f,
             float pitch = 1f)
         {
+            if (!SilentOneShotAllowed(sfxVol))
+                return; // v0.6.135 silent decode
             if (OnlyDoorFlashAudio && clip != doorClip
                 && clip != flashClip && clip != creakClip
                 && clip != bookClip && clip != keyClip
@@ -8728,7 +8744,9 @@ namespace Elandrula
         void PlayDoorSfx(Door d, AudioClip clip,
             float vol, float pitch = 1f)
         {
-            if (clip == null) return;
+            if (clip == null
+                || !SilentOneShotAllowed(sfxVol))
+                return; // v0.6.135
             if (d == null || doorPool.Count == 0)
             { PlaySfx(clip, vol, pitch); return; }
             int di = PickPool(doorPool,
@@ -8751,7 +8769,9 @@ namespace Elandrula
         void PlayDoorAir(Door d)
         {
             if (d == null || doorAirPool.Count == 0
-                || whooshClip == null) return;
+                || whooshClip == null
+                || !SilentOneShotAllowed(sfxVol))
+                return; // v0.6.135
             int ai = PickPool(doorAirPool,
                 ref doorAirPoolIdx); // v0.6.57
             var asrc = doorAirPool[ai];
@@ -8795,7 +8815,9 @@ namespace Elandrula
                 var t = doorThudPend[i];
                 doorThudPend.RemoveAt(i);
                 if (doorAirPool.Count == 0
-                    || doorClip == null) continue;
+                    || doorClip == null
+                    || !SilentOneShotAllowed(sfxVol))
+                    continue; // v0.6.135
                 int ai = PickPool(doorAirPool,
                     ref doorAirPoolIdx); // v0.6.57
                 var asrc = doorAirPool[ai];
@@ -13742,7 +13764,10 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                         float stepVol = (sprint ? 0.55f
                             : 0.42f) * (wet ? 1.25f
                                 : thresh ? 1.1f : 1f);
-                        stepSrc.PlayOneShot(clip, stepVol);
+                        if (SilentOneShotAllowed(
+                                sfxVol))
+                            stepSrc.PlayOneShot(
+                                clip, stepVol);
                         // v0.4.2 step echo (long corridors
                         // only; rooms stay dry)
                         // v0.5.0 audit: base includes
@@ -14240,7 +14265,8 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                     stingerSrc.Stop();
                     stingerSrc.volume = 0.9f * sfxVol;
                     stingerSrc.pitch = 1f;
-                    stingerSrc.Play();
+                    if (SilentOneShotAllowed(sfxVol))
+                        stingerSrc.Play();
                 }
                 flashSputterUntil = Time.time + 2.6f; // v0.6.38 whole seen encounter, 85% bright
                 musicDuckUntil = Time.time + 2.2f;
@@ -14497,7 +14523,9 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                         stingerSrc.volume =
                             0.9f * sfxVol;
                         stingerSrc.pitch = 1f;
-                        stingerSrc.Play();
+                        if (SilentOneShotAllowed(
+                                sfxVol))
+                            stingerSrc.Play();
                     }
                 }
             }
@@ -14608,7 +14636,8 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             if (sighSrc != null && sighClip != null)
             {
                 sighSrc.volume = 0.35f * sfxVol;
-                sighSrc.Play();
+                if (SilentOneShotAllowed(sfxVol))
+                    sighSrc.Play();
             }
         }
 
@@ -14803,6 +14832,8 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 return; // v0.6.56 audit: see Die
             screamSrc.clip = clip;
             screamSrc.time = 0f;
+            if (!SilentOneShotAllowed(sfxVol))
+                return; // v0.6.135 silent decode
             screamSrc.Play();
             Debug.Log("[Elandrula] scream seg "
                 + clip.name + " len="
