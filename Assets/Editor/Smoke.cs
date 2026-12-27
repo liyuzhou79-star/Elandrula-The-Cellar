@@ -3215,6 +3215,56 @@ namespace Elandrula.EditorTools
             {
                 retainedStingerOk = false;
             }
+            // v0.6.138: breath mist must not
+            // be playing in the menu (it was
+            // Play()ed at build and never
+            // stopped; 0-particle simulation
+            // all session).
+            bool mistGateOk = false;
+            try
+            {
+                var gtM = typeof(
+                    Elandrula.ElandrulaGame);
+                var bfM = System.Reflection
+                    .BindingFlags.NonPublic
+                    | System.Reflection.BindingFlags
+                        .Instance;
+                var bfS = System.Reflection
+                    .BindingFlags.NonPublic
+                    | System.Reflection.BindingFlags
+                        .Static;
+                var gameM = Object
+                    .FindFirstObjectByType<
+                        Elandrula.ElandrulaGame>();
+                var mM = gtM.GetMethod(
+                    "BreathMistShouldPlay", bfS);
+                bool table = mM != null
+                    && (bool)mM.Invoke(null,
+                        new object[] { true })
+                    && !(bool)mM.Invoke(null,
+                        new object[] { false });
+                var fM = gtM.GetField(
+                    "breathMist", bfM);
+                var mistM = gameM != null
+                    && fM != null
+                    ? fM.GetValue(gameM)
+                        as ParticleSystem : null;
+                mistGateOk = table
+                    && mistM != null
+                    && !mistM.isPlaying
+                    && mistM.isStopped
+                    && mistM.particleCount == 0;
+                Debug.Log("[ElandrulaSmoke] "
+                    + "mistGateOk=" + mistGateOk
+                    + " table=" + table
+                    + " playing="
+                    + (mistM != null
+                        && mistM.isPlaying));
+            }
+            catch
+            {
+                mistGateOk = false;
+            }
             bool player = GameObject.Find("Player") != null;
             // v0.6.95: she is inactive in the menu
             // by design (picture menu); Find
@@ -3316,6 +3366,7 @@ namespace Elandrula.EditorTools
                     && silentOneShotOk
                     && puddleDeadOk
                     && retainedStingerOk
+                    && mistGateOk
                     && shelfCount == 0
                     ? 0 : 2);
         }

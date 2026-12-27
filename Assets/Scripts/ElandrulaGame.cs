@@ -1154,6 +1154,27 @@ namespace Elandrula
         {
             return sfxVolume > 0f;
         }
+        // v0.6.138 audit: the breath-mist
+        // particle system was Play()ed at
+        // build and never stopped anywhere.
+        // It only emits while mistLive
+        // (playing, unpaused, no encounter);
+        // in menu / pause / death / win /
+        // encounter Update cleared the
+        // particles but the system itself
+        // kept simulating at 0 particles all
+        // session. Same gate the beam dust
+        // took in v0.6.81: play only while
+        // live, stop+clear otherwise (the
+        // clear is the same frame the old
+        // Clear() ran, timer hold below is
+        // untouched, so the first puff after
+        // resume lands exactly as before).
+        static bool BreathMistShouldPlay(
+            bool mistLive)
+        {
+            return mistLive;
+        }
         // v0.6.102 audit: the sfx slider only
         // Min-capped the breath/heart/creak
         // loop levels, so raising it in pause
@@ -1572,7 +1593,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.137";
+        const string AppVersionFallback = "0.6.138";
         static string AppVersion()
         {
             string v = Application.version;
@@ -6158,7 +6179,13 @@ namespace Elandrula
             rend.shadowCastingMode = UnityEngine.Rendering
                 .ShadowCastingMode.Off;
             rend.receiveShadows = false;
-            breathMist.Play();
+            // v0.6.138: built stopped, like the
+            // beam dust; Update plays it only
+            // while mistLive (see
+            // BreathMistShouldPlay)
+            breathMist.Stop(true,
+                ParticleSystemStopBehavior
+                    .StopEmittingAndClear);
             Debug.Log("[Elandrula] breath mist ready");
         }
 
@@ -12571,6 +12598,24 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             {
                 bool mistLive = state == State.Playing
                     && !paused && !lbActive;
+                // v0.6.138: gate the system
+                // itself, not just its particles
+                // (see BreathMistShouldPlay).
+                // Play lands before the timer /
+                // Emit below, so the first live
+                // frame is ready; stop+clear is
+                // the same disappearance the
+                // Clear() in the !mistLive arm
+                // already did.
+                if (BreathMistShouldPlay(mistLive))
+                {
+                    if (!breathMist.isPlaying)
+                        breathMist.Play();
+                }
+                else if (breathMist.isPlaying)
+                    breathMist.Stop(true,
+                        ParticleSystemStopBehavior
+                            .StopEmittingAndClear);
                 if (!mistLive)
                 {
                     if (breathMist.particleCount > 0)
