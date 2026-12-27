@@ -2762,6 +2762,28 @@ namespace Elandrula.EditorTools
             {
                 rippleDeadOk = false;
             }
+            // v0.6.128: WASD/arrows are the
+            // movement keys; uGUI navigation
+            // events on the same axes (plus
+            // Space/Enter Submit) must stay
+            // off, or walking navigates the
+            // HUD buttons and Space fires one.
+            bool navEventsOk = false;
+            try
+            {
+                var esNav = Object
+                    .FindFirstObjectByType<
+                        UnityEngine.EventSystems
+                            .EventSystem>();
+                navEventsOk = esNav != null
+                    && !esNav.sendNavigationEvents;
+                Debug.Log("[ElandrulaSmoke] "
+                    + "navEventsOk=" + navEventsOk);
+            }
+            catch
+            {
+                navEventsOk = false;
+            }
             bool player = GameObject.Find("Player") != null;
             // v0.6.95: she is inactive in the menu
             // by design (picture menu); Find
@@ -2853,6 +2875,7 @@ namespace Elandrula.EditorTools
                     && dormantCallOk
                     && dormantClipOk
                     && rippleDeadOk
+                    && navEventsOk
                     && shelfCount == 0
                     ? 0 : 2);
         }

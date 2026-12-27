@@ -1507,7 +1507,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.127";
+        const string AppVersionFallback = "0.6.128";
         static string AppVersion()
         {
             string v = Application.version;
@@ -9619,12 +9619,35 @@ namespace Elandrula
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1920f, 1080f);
             scaler.matchWidthOrHeight = 1f;
-            if (FindFirstObjectByType<EventSystem>() == null)
+            var eventSystem =
+                FindFirstObjectByType<EventSystem>();
+            if (eventSystem == null)
             {
                 var es = new GameObject("EventSystem",
                     typeof(EventSystem), typeof(StandaloneInputModule));
                 es.transform.SetParent(transform, false);
+                eventSystem = es.GetComponent<EventSystem>();
             }
+            // v0.6.128 audit: WASD/arrows are the
+            // movement keys (Horizontal/Vertical
+            // axes in HandleInput), but uGUI's
+            // StandaloneInputModule reads the
+            // same axes as navigation move events
+            // and Space/Enter as Submit. Pressing
+            // any button/slider makes it the
+            // EventSystem selection (and hiding
+            // it never clears that), so after
+            // tapping PLAY, walking navigated
+            // between the HUD gear/interact/flash
+            // buttons and Space could fire one;
+            // in pause/settings A/D stepped the
+            // selected volume slider. No
+            // firstSelectedGameObject was ever
+            // set, so keyboard/gamepad navigation
+            // was never a usable path -- only a
+            // conflict. Pointer/touch input and
+            // the game's own keys are unaffected.
+            eventSystem.sendNavigationEvents = false;
             var root = canvas.transform;
 
             // blood veins (gen-1 blood splat art, four corners)
