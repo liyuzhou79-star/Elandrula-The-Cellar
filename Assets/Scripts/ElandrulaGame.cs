@@ -1505,7 +1505,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.118";
+        const string AppVersionFallback = "0.6.119";
         static string AppVersion()
         {
             string v = Application.version;
@@ -10467,12 +10467,22 @@ namespace Elandrula
             // overlay UI; stop rendering the cellar
             // behind it (see BuildPlayer)
             if (cam != null) cam.enabled = false;
-            playerT.position = new Vector3(0f, 0f, 74.2f);
-            playerT.rotation = Quaternion.identity;
-            camT.localRotation = Quaternion.Euler(2.5f, 0f, 0f);
+            // v0.6.119: player stage may have
+            // failed soft; menu must still open
+            if (playerT != null)
+            {
+                playerT.position =
+                    new Vector3(0f, 0f, 74.2f);
+                playerT.rotation =
+                    Quaternion.identity;
+            }
+            if (camT != null)
+                camT.localRotation =
+                    Quaternion.Euler(2.5f, 0f, 0f);
             ClearEncounterState(); // v0.6.9
             PlaceMenuGhost();
-            menuRoot.SetActive(true);
+            if (menuRoot != null)
+                menuRoot.SetActive(true);
             if (settingsRoot != null)
                 settingsRoot.SetActive(false);
             // v0.6.29 audit: interact prompt stayed
@@ -10483,9 +10493,12 @@ namespace Elandrula
             nearDoor = null; lastNearDoor = null;
             nearBook = null; nearKey = null;
             nearExit = false;
-            hudRoot.SetActive(false);
-            endRoot.SetActive(false);
-            pauseRoot.SetActive(false);
+            if (hudRoot != null)
+                hudRoot.SetActive(false);
+            if (endRoot != null)
+                endRoot.SetActive(false);
+            if (pauseRoot != null)
+                pauseRoot.SetActive(false);
             if (helpRoot != null) helpRoot.SetActive(false);
             if (blackFade != null)
                 blackFade.color = new Color(0f, 0f, 0f, 0f);
@@ -10543,7 +10556,10 @@ namespace Elandrula
             if (gen != fadeGen) yield break; // v0.6.55
             blackFade.color = Color.black;
             playFadeK = 0.2f;
-            StartGameNow();
+            // v0.6.119: start refused (stage
+            // output missing) already lifted
+            // the cover and reset the flags
+            if (!StartGameNow()) yield break;
             t = 0f;
             while (t < 0.6f)
             {
@@ -10565,8 +10581,31 @@ namespace Elandrula
             startingGame = false;
         }
 
-        void StartGameNow()
+        bool StartGameNow()
         {
+            // v0.6.119: never enter Playing (or
+            // sit under the black fade) when a
+            // failed boot stage left the player
+            // or the menu/HUD roots missing
+            if (!RunStartReady(playerT != null,
+                    camT != null, menuRoot != null,
+                    hudRoot != null))
+            {
+                state = State.Menu;
+                startingGame = false;
+                playFadeK = 1f;
+                if (blackFade != null)
+                    blackFade.color =
+                        new Color(0f, 0f, 0f, 0f);
+                if (hudRoot != null)
+                    hudRoot.SetActive(false);
+                if (menuRoot != null)
+                    menuRoot.SetActive(true);
+                Debug.LogError("[Elandrula] start "
+                    + "refused: player stage "
+                    + "incomplete");
+                return false;
+            }
             state = State.Playing;
             // v0.6.58 audit: camera was off behind
             // the menu picture; on again here,
@@ -10797,11 +10836,13 @@ namespace Elandrula
                 whiteFade.color = new Color(1f, 1f, 1f, 0f);
             menuRoot.SetActive(false);
             hudRoot.SetActive(true);
+            // (both checked by RunStartReady)
             // v0.6.33: pause hid the Books counter; a
             // pause -> menu -> new run must restore it
             if (countText != null)
                 countText.gameObject.SetActive(true);
             PlaySfx(doorClip, 0.6f);
+            return true; // v0.6.119
         }
 
         void Restart()
@@ -10965,7 +11006,8 @@ namespace Elandrula
                 // the Books counter; hide it paused
                 if (countText != null)
                     countText.gameObject.SetActive(false);
-                pauseRoot.SetActive(true);
+                if (pauseRoot != null)
+                    pauseRoot.SetActive(true);
                 // v0.6.86: solid-black panel up,
                 // stop rendering the cellar
                 // behind it (see OverlayCamEnabled)
@@ -10982,7 +11024,8 @@ namespace Elandrula
                 Time.timeScale = 1f;
                 if (countText != null)
                     countText.gameObject.SetActive(true);
-                pauseRoot.SetActive(false);
+                if (pauseRoot != null)
+                    pauseRoot.SetActive(false);
                 if (cam != null)
                     cam.enabled = OverlayCamEnabled(
                         false, state == State.Playing);
@@ -11286,6 +11329,34 @@ namespace Elandrula
             return clipCount > 0 && hasSource;
         }
 
+        // v0.6.119 audit: boot stages fail soft
+        // (BootStage catches, menu still shows),
+        // but a player stage that died before
+        // flash/playerT/camT existed left Update
+        // throwing every frame on unguarded
+        // flash writes, blocking menu sway,
+        // input, movement, pickups, win and
+        // the encounter behind it; PLAY faded
+        // to black, StartGameNow threw on
+        // playerT, the fade coroutine died and
+        // startingGame never reset -- opaque
+        // black, back key ignored, kill the
+        // process or nothing. Stage outputs
+        // are now checked before use, and a
+        // run that cannot start returns to
+        // the menu with the cover lifted.
+        static bool PlayerStageReady(bool hasPlayer,
+            bool hasCam, bool hasFlash)
+        {
+            return hasPlayer && hasCam && hasFlash;
+        }
+        static bool RunStartReady(bool hasPlayer,
+            bool hasCamT, bool hasMenu, bool hasHud)
+        {
+            return hasPlayer && hasCamT
+                && hasMenu && hasHud;
+        }
+
         // v0.6.118 audit: OnlyDoorFlashAudio is
         // const true (v0.6.3: only door +
         // flashlight sounds stay, the rest
@@ -11341,7 +11412,9 @@ namespace Elandrula
             nearExit = false;
             if (state != State.Playing || paused)
             {
-                interactBtn.gameObject.SetActive(false);
+                if (interactBtn != null)
+                    interactBtn.gameObject
+                        .SetActive(false);
                 return;
             }
             Vector3 p = playerT.position;
@@ -11412,9 +11485,12 @@ namespace Elandrula
                 // v0.6.76 user: exit locked until
                 // 8 books; say so, and once open
                 // it never toggles shut again
+                // v0.6.119: nearDoor IS the exit
+                // door here; exitDoor may be null
+                // if its build stage failed
                 label = deposited < BooksTotal
                     ? "锁着的"
-                    : exitDoor.target > 1f
+                    : nearDoor.target > 1f
                         ? null : "打开";
             else if (nearDoor != null && !nearExit)
                 // v0.6.68 audit: a locked door read
@@ -11427,11 +11503,14 @@ namespace Elandrula
                     ? (keysHeld > 0 ? "钥匙开门" : "锁着的")
                     : nearDoor.target > 1f ? "关门" : "开门";
             // v0.6.94: change-only (see helpers)
-            if (interactBtn.gameObject.activeSelf
+            // v0.6.119: UI writes guarded, the
+            // pick above still runs for OnInteract
+            if (interactBtn != null
+                && interactBtn.gameObject.activeSelf
                     != (label != null))
                 interactBtn.gameObject
                     .SetActive(label != null);
-            if (label != null
+            if (label != null && interactLabel != null
                 && TextNeedsWrite(
                     interactLabel.text, label))
                 interactLabel.text = label;
@@ -11623,8 +11702,9 @@ namespace Elandrula
 
         void UpdateCount()
         {
-            countText.text = "Books  " + deposited + " / "
-                + BooksTotal;
+            if (countText != null)
+                countText.text = "Books  " + deposited
+                    + " / " + BooksTotal;
             if (keyText != null)
                 keyText.text = keysHeld.ToString();
         }
@@ -11834,7 +11914,9 @@ namespace Elandrula
                 if (fpsShown != lastFpsShown)
                 {
                     lastFpsShown = fpsShown;
-                    fpsText.text = fpsShown + " FPS";
+                    if (fpsText != null)
+                        fpsText.text =
+                            fpsShown + " FPS";
                 }
                 fpsAcc = 0f; fpsFrames = 0;
             }
@@ -12348,7 +12430,11 @@ namespace Elandrula
                 new Color(1f, 0.93f, 0.82f); // v0.6.5 gen-1
             // v0.6.58 audit: constant colour, write
             // only on change (was every frame)
-            if (flash.color != flashCol)
+            // v0.6.119: flash may be missing if
+            // the player stage failed soft; an
+            // unguarded write here threw every
+            // frame and blocked everything below
+            if (flash != null && flash.color != flashCol)
                 flash.color = flashCol;
             if (false && state == State.Playing && flashOn && !lbActive
                 && Time.time >= nextFlashFlicker) // v0.6.5 no micro flicker
@@ -12362,11 +12448,13 @@ namespace Elandrula
                 flick = 0.82f + UnityEngine.Random.value
                     * 0.18f;
             bool flashLit = flashEff > 0.01f && !sputter;
-            if (flash.enabled != flashLit)
+            if (flash != null
+                && flash.enabled != flashLit)
                 flash.enabled = flashLit;
             float flashInt = 75f // v0.6.6 fixed brighter tier
                 * flashEff * flick * sputterK;
-            if (flash.intensity != flashInt)
+            if (flash != null
+                && flash.intensity != flashInt)
                 flash.intensity = flashInt;
             // v0.5.5 dynamic shadow bias by distance
             // to the wall ahead (beamLen, already
@@ -12376,7 +12464,7 @@ namespace Elandrula
             // corridor, larger normal bias stops
             // grazing-angle acne stripes on stone.
             // Same phase for both brightness tiers.
-            if (flash.enabled
+            if (flash != null && flash.enabled
                 && flash.shadows != LightShadows.None) // v0.6.22 gen-1 shadows off: no bias writes
             {
                 float sk = Mathf.Clamp01(
@@ -12412,7 +12500,8 @@ namespace Elandrula
             // (light pouring into the room beyond);
             // closed/far eases back. No new light source.
             float spillTarget = 0f;
-            if (state == State.Playing && flash.enabled
+            if (state == State.Playing
+                && flash != null && flash.enabled
                 && flashSpill != null
                 && flashSpill.enabled) // v0.6.22 spill off: no door loop
             {
@@ -12442,7 +12531,7 @@ namespace Elandrula
             // v0.6.4 no visible beam cone (gen-1 spot
             // only); beamLen raycast kept for dynamic
             // shadow bias / door spill feel
-            if (flash.enabled
+            if (flash != null && flash.enabled
                 && flash.shadows != LightShadows.None) // v0.6.22 shadows off: no raycast
             {
                 float targetLen = 9f;
@@ -12746,7 +12835,8 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             }
             // v0.1.7 atmosphere distance culling (26m:
             // beyond flashlight range + fog, invisible)
-            if (Time.time >= nextCullAt)
+            if (Time.time >= nextCullAt
+                && playerT != null) // v0.6.119
             {
                 nextCullAt = Time.time + 0.5f;
                 Vector3 pp = playerT.position;
@@ -13499,11 +13589,19 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                     menuTitleText.color = new Color(
                         0.72f * fk, 0.07f * fk, 0.05f * fk);
                 }
-                playerT.position = new Vector3(
-                    Mathf.Sin(sp * 0.23f) * 0.05f, 0f, 74.2f);
-                camT.localRotation = Quaternion.Euler(
-                    2.5f + Mathf.Sin(sp * 0.31f) * 0.5f,
-                    Mathf.Sin(sp * 0.19f) * 0.8f, 0f);
+                // v0.6.119: menu sway needs the
+                // player stage outputs
+                if (playerT != null)
+                    playerT.position = new Vector3(
+                        Mathf.Sin(sp * 0.23f) * 0.05f,
+                        0f, 74.2f);
+                if (camT != null)
+                    camT.localRotation =
+                        Quaternion.Euler(
+                            2.5f + Mathf.Sin(
+                                sp * 0.31f) * 0.5f,
+                            Mathf.Sin(sp * 0.19f)
+                                * 0.8f, 0f);
                 // v0.2.5 her head: ~6s breath bob (3cm)
                 // and a rare small tilt-and-hold instead
                 // of constant sway; stillness presses more
@@ -13972,6 +14070,11 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
 
         void MovePlayer(float dt)
         {
+            // v0.6.119: no controller/camera,
+            // no movement (stage failed soft)
+            if (!PlayerStageReady(playerT != null,
+                    camT != null, cc != null))
+                return;
             Vector2 move = joyVec;
             move.x += Input.GetAxisRaw("Horizontal");
             move.y += Input.GetAxisRaw("Vertical");
@@ -14424,6 +14527,16 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 return;
             }
 
+            // v0.6.119: encounter without her
+            // transform or the camera cannot
+            // run; end it instead of throwing
+            // every frame before sigh/win paths
+            if (ghostT == null || cam == null
+                || camT == null || playerT == null)
+            {
+                EndEncounter();
+                return;
+            }
             Vector3 p = playerT.position;
             Vector3 toP = p - ghostT.position; toP.y = 0f;
             if (toP.sqrMagnitude > 0.01f)
@@ -14581,7 +14694,8 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 veinFadeK = 1f;
                 lbBeatPhase = 0f; // v0.6.99
                 lbAwaySpeed = 0f; // v0.6.104
-                veinRoot.SetActive(true);
+                if (veinRoot != null)
+                    veinRoot.SetActive(true);
                 // v0.6.116 audit: unguarded
                 // veinImgs threw on the seen
                 // frame before lock-on / scream
@@ -15219,7 +15333,8 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             // chromatic swell settles; she and the
             // veins stay visible for the death fade
             lbActive = false;
-            veinRoot.SetActive(true);
+            if (veinRoot != null)
+                veinRoot.SetActive(true);
             // v0.6.56 audit: the null check sat in
             // the else-if after screamSrc was
             // already dereferenced (dead guard);
@@ -15242,7 +15357,8 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 screamSrc.volume = sfxVol;
             }
             StopEndAudio(false); // v0.6.84
-            hudRoot.SetActive(false);
+            if (hudRoot != null)
+                hudRoot.SetActive(false);
             StartCoroutine(EndRoutine(false));
         }
 
@@ -15271,7 +15387,8 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 && screamSrc.isPlaying)
                 lbFade = 0f;
             StopEndAudio(true); // v0.6.84
-            hudRoot.SetActive(false);
+            if (hudRoot != null)
+                hudRoot.SetActive(false);
             StartCoroutine(EndRoutine(true));
         }
 
@@ -15292,9 +15409,14 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 t += Time.deltaTime;
                 float k = Mathf.Clamp01(t / 1.4f);
                 if (won)
-                    whiteFade.color = new Color(1f, 1f, 1f, k);
-                else
-                    blackFade.color = new Color(0f, 0f, 0f, k);
+                {
+                    if (whiteFade != null)
+                        whiteFade.color =
+                            new Color(1f, 1f, 1f, k);
+                }
+                else if (blackFade != null)
+                    blackFade.color =
+                        new Color(0f, 0f, 0f, k);
                 yield return null;
             }
             // v0.6.55 audit: boundary frame -- the
@@ -15305,12 +15427,17 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 || (state != State.Dead
                     && state != State.Won))
                 yield break;
-            endTitle.text = won ? "你逃出来了。" : "";
-            endTitle.color = won
-                ? new Color(0.16f, 0.15f, 0.14f)
-                : new Color(0.85f, 0.82f, 0.78f);
-            endRoot.SetActive(true);
-            veinRoot.SetActive(false);
+            if (endTitle != null)
+            {
+                endTitle.text = won ? "你逃出来了。" : "";
+                endTitle.color = won
+                    ? new Color(0.16f, 0.15f, 0.14f)
+                    : new Color(0.85f, 0.82f, 0.78f);
+            }
+            if (endRoot != null)
+                endRoot.SetActive(true);
+            if (veinRoot != null)
+                veinRoot.SetActive(false);
             // v0.6.86: the black/white sheet is
             // opaque now and the end layer sits
             // on it; stop rendering the cellar

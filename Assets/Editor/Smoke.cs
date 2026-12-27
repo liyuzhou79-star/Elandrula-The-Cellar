@@ -2338,6 +2338,48 @@ namespace Elandrula.EditorTools
             {
                 dormantOk = false;
             }
+            // v0.6.119: player-stage outputs are
+            // checked before use; a run that
+            // cannot start returns to the menu
+            // instead of black-locking on PLAY
+            bool stageGuardOk = false;
+            try
+            {
+                var gtS = typeof(Elandrula.ElandrulaGame);
+                var bfS = System.Reflection.BindingFlags
+                    .NonPublic
+                    | System.Reflection.BindingFlags.Static;
+                var mReady = gtS.GetMethod(
+                    "PlayerStageReady", bfS);
+                var mRun = gtS.GetMethod(
+                    "RunStartReady", bfS);
+                bool R(bool a, bool b, bool c) =>
+                    mReady != null
+                    && (bool)mReady.Invoke(null,
+                        new object[] { a, b, c });
+                bool U(bool a, bool b, bool c,
+                        bool d) =>
+                    mRun != null
+                    && (bool)mRun.Invoke(null,
+                        new object[] { a, b, c, d });
+                stageGuardOk = mReady != null
+                    && mRun != null
+                    && R(true, true, true)
+                    && !R(false, true, true)
+                    && !R(true, false, true)
+                    && !R(true, true, false)
+                    && U(true, true, true, true)
+                    && !U(false, true, true, true)
+                    && !U(true, false, true, true)
+                    && !U(true, true, false, true)
+                    && !U(true, true, true, false);
+                Debug.Log("[ElandrulaSmoke] "
+                    + "stageGuardOk=" + stageGuardOk);
+            }
+            catch
+            {
+                stageGuardOk = false;
+            }
             bool player = GameObject.Find("Player") != null;
             // v0.6.95: she is inactive in the menu
             // by design (picture menu); Find
@@ -2420,6 +2462,7 @@ namespace Elandrula.EditorTools
                     && stepAudioOk
                     && scrollGuardOk
                     && dormantOk
+                    && stageGuardOk
                     && shelfCount == 0
                     ? 0 : 2);
         }
