@@ -1972,12 +1972,37 @@ namespace Elandrula
         // PLAY fade-out half was ever hidden
         // by StartGameNow). All four menu
         // callbacks share the one verdict;
-        // the pause/settings ghost toggles are
-        // visible operations and stay unguarded.
+        // the settings ghost toggle is a
+        // visible operation and stays
+        // unguarded (pause: v0.6.159).
         static bool MenuTapAllowed(bool starting,
             bool restarting)
         {
             return !starting && !restarting;
+        }
+        // v0.6.159 audit: the pause layer had
+        // the same hole v0.6.158 closed on the
+        // menu layer. Tapping back-to-menu in
+        // pause sets restartTransition at once
+        // and fades the black sheet in over
+        // 0.35s (raycastTarget=false, so it
+        // never blocks taps), but the pause
+        // page only hides at the end of the
+        // fade. Continue / back-to-menu were
+        // guarded; the ghost toggle and the
+        // music/sfx sliders were not, so a
+        // blind tap during the fade toggled
+        // her and persisted it, and a slider
+        // drag held by one finger while a
+        // second tapped back-to-menu kept
+        // changing the volume blind under the
+        // sheet. Leaving-page controls are
+        // dead; normal pause/settings use
+        // (no transition) is value-identical.
+        static bool PauseControlAllowed(
+            bool restarting)
+        {
+            return !restarting;
         }
         // v0.6.86 audit: a joystick finger
         // that began during the PLAY fade /
@@ -2032,7 +2057,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.158";
+        const string AppVersionFallback = "0.6.159";
         static string AppVersion()
         {
             string v = Application.version;
@@ -11216,6 +11241,21 @@ namespace Elandrula
         // persist immediately, label = actual value.
         void SetMusicVolume(float v)
         {
+            // v0.6.159: leaving-page drag/tap
+            // is dead (see PauseControlAllowed);
+            // snap the slider visual back to
+            // the actual volume, persist nothing
+            if (!PauseControlAllowed(
+                    restartTransition))
+            {
+                foreach (var sl in musicSliders)
+                    if (sl != null
+                        && Mathf.Abs(sl.value
+                            - musicVol) > 0.001f)
+                        sl.SetValueWithoutNotify(
+                            musicVol);
+                return;
+            }
             musicVol = CleanVol(v);
             PlayerPrefs.SetFloat("music_vol", musicVol);
             MarkPrefsDirty(); // v0.6.47 debounced
@@ -11230,6 +11270,18 @@ namespace Elandrula
 
         void SetSfxVolume(float v)
         {
+            // v0.6.159: see SetMusicVolume
+            if (!PauseControlAllowed(
+                    restartTransition))
+            {
+                foreach (var sl in sfxSliders)
+                    if (sl != null
+                        && Mathf.Abs(sl.value
+                            - sfxVol) > 0.001f)
+                        sl.SetValueWithoutNotify(
+                            sfxVol);
+                return;
+            }
             float oldVol = sfxVol; // v0.6.102
             sfxVol = CleanVol(v);
             PlayerPrefs.SetFloat("sfx_vol", sfxVol);
@@ -11246,6 +11298,15 @@ namespace Elandrula
 
         void ToggleGhost()
         {
+            // v0.6.159: blind tap on the
+            // leaving pause page must not
+            // toggle her (see
+            // PauseControlAllowed); menu and
+            // settings taps have no transition
+            // running and pass unchanged
+            if (!PauseControlAllowed(
+                    restartTransition))
+                return;
             ghostEnabled = !ghostEnabled;
             PlayerPrefs.SetInt("ghost_on", ghostEnabled ? 1 : 0);
             PlayerPrefs.Save();

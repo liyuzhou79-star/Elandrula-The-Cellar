@@ -1727,6 +1727,7 @@ namespace Elandrula.EditorTools
             bool sliderPageMovedOk = false; // v0.6.156
             bool fallbackDeadOk = false; // v0.6.157
             bool menuTapOk = false; // v0.6.158
+            bool pauseLeaveOk = false; // v0.6.159
             try
             {
                 var gtR = typeof(Elandrula.ElandrulaGame);
@@ -2231,6 +2232,33 @@ namespace Elandrula.EditorTools
                     && tapGuards >= 4;
                 Debug.Log("[ElandrulaSmoke] "
                     + "menuTapOk=" + menuTapOk);
+                // v0.6.159: pause-page controls
+                // are dead while the page leaves
+                // (back-to-menu fade), alive in
+                // normal pause/settings use (see
+                // PauseControlAllowed); verdict
+                // table plus all three callbacks
+                // guarded in source.
+                var mLeave = gtR.GetMethod(
+                    "PauseControlAllowed",
+                    System.Reflection.BindingFlags
+                        .NonPublic
+                    | System.Reflection.BindingFlags
+                        .Static);
+                bool PL(bool a) =>
+                    mLeave != null
+                    && (bool)mLeave.Invoke(null,
+                        new object[] { a });
+                int leaveGuards = bootSrc.Split(
+                    new[] { "PauseControlAllowed(" },
+                    System.StringSplitOptions
+                        .None).Length - 1;
+                pauseLeaveOk = mLeave != null
+                    && PL(false) && !PL(true)
+                    && leaveGuards >= 4;
+                Debug.Log("[ElandrulaSmoke] "
+                    + "pauseLeaveOk="
+                    + pauseLeaveOk);
                 // v0.6.148: prop templates are
                 // destroyed after their clones
                 // land. Group invariant, checked
@@ -2455,6 +2483,7 @@ namespace Elandrula.EditorTools
                 sliderPageMovedOk = false;
                 fallbackDeadOk = false;
                 menuTapOk = false;
+                pauseLeaveOk = false;
             }
             // v0.6.106: slow sines ride one
             // wrapped phase (period 200pi; every
@@ -4079,6 +4108,7 @@ namespace Elandrula.EditorTools
                     && sliderPageMovedOk
                     && fallbackDeadOk
                     && menuTapOk
+                    && pauseLeaveOk
                     && slowPhaseOk
                     && steadyTransformOk
                     && lockGuardOk
