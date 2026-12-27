@@ -1736,6 +1736,7 @@ namespace Elandrula.EditorTools
             bool stepAntiRepeatOk = false; // v0.6.166
             bool musicResumeOk = false; // v0.6.167
             bool sliderMapOk = false; // v0.6.168
+            bool sliderUpdateOk = false; // v0.6.169
             try
             {
                 var gtR = typeof(Elandrula.ElandrulaGame);
@@ -2441,6 +2442,32 @@ namespace Elandrula.EditorTools
                 Debug.Log("[ElandrulaSmoke] "
                     + "sliderMapOk="
                     + sliderMapOk);
+                // v0.6.169: the slider stale-
+                // owner Update must override
+                // Slider.Update, not hide it
+                // (CS0114), and run the base
+                // delayed-visuals flush
+                var sfsT = gtR.Assembly.GetType(
+                    "Elandrula.ScrollFriendlySlider");
+                var mUpd = sfsT != null
+                    ? sfsT.GetMethod("Update",
+                        System.Reflection.BindingFlags
+                            .NonPublic
+                        | System.Reflection.BindingFlags
+                            .Instance
+                        | System.Reflection.BindingFlags
+                            .DeclaredOnly)
+                    : null;
+                sliderUpdateOk = mUpd != null
+                    && mUpd.GetBaseDefinition()
+                        != mUpd
+                    && bootSrc.Contains(
+                        "protected override void Update()")
+                    && bootSrc.Contains(
+                        "base.Update();");
+                Debug.Log("[ElandrulaSmoke] "
+                    + "sliderUpdateOk="
+                    + sliderUpdateOk);
                 // v0.6.160: the four Raw tables
                 // only feed the scaled copies at
                 // static init and IntroBoxes is
@@ -2713,6 +2740,7 @@ namespace Elandrula.EditorTools
                 stepAntiRepeatOk = false;
                 musicResumeOk = false;
                 sliderMapOk = false;
+                sliderUpdateOk = false;
             }
             // v0.6.106: slow sines ride one
             // wrapped phase (period 200pi; every
@@ -4366,6 +4394,7 @@ namespace Elandrula.EditorTools
                     && stepAntiRepeatOk
                     && musicResumeOk
                     && sliderMapOk
+                    && sliderUpdateOk
                     && slowPhaseOk
                     && steadyTransformOk
                     && lockGuardOk

@@ -427,8 +427,20 @@ namespace Elandrula
                 staleCheckAt =
                     Time.realtimeSinceStartup + 0.2f;
         }
-        void Update()
+        // v0.6.169 audit: this Update hid
+        // Slider.Update (CS0114), so the
+        // base delayed-visuals flush never
+        // ran -- Unity dispatches the most
+        // derived Update only. Override and
+        // run the base first; the stale-owner
+        // check below is unchanged, and in
+        // the player the delayed flag is
+        // never set (OnValidate is editor
+        // only), so shipped values are
+        // identical.
+        protected override void Update()
         {
+            base.Update();
             if (staleCheckAt < 0f
                 || Time.realtimeSinceStartup
                     < staleCheckAt)
@@ -2255,7 +2267,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.168";
+        const string AppVersionFallback = "0.6.169";
         static string AppVersion()
         {
             string v = Application.version;
