@@ -63,8 +63,57 @@ namespace Elandrula
         // still owns the drag itself) and suppress
         // if it ever strayed past the threshold.
         bool pressFar;
+        // v0.6.111 audit: ownership was only
+        // cleared OnDisable, but backgrounding
+        // disables nothing -- a second finger
+        // (fingerId 1) holding the flash/gear/
+        // interact button, lifted while the app
+        // was backgrounded, never got its
+        // PointerUp, so activePointer stayed 1
+        // and every later single-finger tap
+        // (fingerId 0) was swallowed as a
+        // non-owner click for the rest of the
+        // run (pause does not hide the HUD).
+        // On focus regain, give Input a beat to
+        // settle, then drop an owner that is no
+        // longer held; a finger still down
+        // (screenshot/shade) keeps ownership.
+        float staleCheckAt = -1f;
+        void OnApplicationFocus(bool hasFocus)
+        {
+            if (hasFocus
+                && activePointer != int.MinValue)
+                staleCheckAt =
+                    Time.realtimeSinceStartup + 0.2f;
+        }
+        void OnApplicationPause(bool pausedApp)
+        {
+            if (!pausedApp
+                && activePointer != int.MinValue)
+                staleCheckAt =
+                    Time.realtimeSinceStartup + 0.2f;
+        }
         void Update()
         {
+            if (staleCheckAt >= 0f
+                && Time.realtimeSinceStartup
+                    >= staleCheckAt)
+            {
+                staleCheckAt = -1f;
+                if (ElandrulaGame
+                        .PointerOwnerGoneNow(
+                            activePointer))
+                {
+                    if (EventSystem.current != null)
+                        base.OnPointerExit(
+                            new PointerEventData(
+                                EventSystem.current)
+                            { pointerId =
+                                activePointer });
+                    activePointer = int.MinValue;
+                    pressFar = false;
+                }
+            }
             if (activePointer == int.MinValue
                 || pressFar) return;
             Vector2 pos;
@@ -92,6 +141,7 @@ namespace Elandrula
             activePointer = int.MinValue;
             suppressedClicks.Clear();
             pressFar = false; // v0.6.87
+            staleCheckAt = -1f; // v0.6.111
             base.OnDisable();
         }
         public override void OnPointerClick(
@@ -175,11 +225,55 @@ namespace Elandrula
     {
         public Text label;
         public Color baseCol;
-        void OnDisable()
+        // v0.6.111 audit: same missed-PointerUp
+        // family as GuardedButton -- pressing a
+        // menu word, backgrounding and lifting
+        // the finger there left the word glowing
+        // at 0.97 scale on return (no disable,
+        // no PointerUp/Exit). On focus regain,
+        // reset unless a pointer is still down
+        // or the mouse is hovering the word.
+        float staleCheckAt = -1f;
+        void OnApplicationFocus(bool hasFocus)
+        {
+            if (hasFocus)
+                staleCheckAt =
+                    Time.realtimeSinceStartup + 0.2f;
+        }
+        void OnApplicationPause(bool pausedApp)
+        {
+            if (!pausedApp)
+                staleCheckAt =
+                    Time.realtimeSinceStartup + 0.2f;
+        }
+        void Update()
+        {
+            if (staleCheckAt < 0f
+                || Time.realtimeSinceStartup
+                    < staleCheckAt)
+                return;
+            staleCheckAt = -1f;
+            if (Input.touchCount > 0
+                || Input.GetMouseButton(0))
+                return;
+            var rt = (RectTransform)transform;
+            if (rt != null
+                && RectTransformUtility
+                    .RectangleContainsScreenPoint(
+                        rt, Input.mousePosition))
+                return; // mouse hover keeps the glow
+            ResetVisual();
+        }
+        void ResetVisual()
         {
             if (label != null) label.color = baseCol;
             var rt = (RectTransform)transform;
             if (rt != null) rt.localScale = Vector3.one;
+        }
+        void OnDisable()
+        {
+            staleCheckAt = -1f; // v0.6.111
+            ResetVisual();
         }
     }
 
@@ -205,11 +299,53 @@ namespace Elandrula
         // x, so the value jumped between fingers.
         // Only the first pointer owns the slider.
         int activePointer = int.MinValue;
+        // v0.6.111 audit: same missed-PointerUp
+        // family as GuardedButton -- a second
+        // finger holding a pause/settings slider,
+        // lifted while backgrounded, left
+        // activePointer stale and every later
+        // single-finger drag was ignored until
+        // the page closed. Drop a no-longer-held
+        // owner shortly after focus regain.
+        float staleCheckAt = -1f;
+        void OnApplicationFocus(bool hasFocus)
+        {
+            if (hasFocus
+                && activePointer != int.MinValue)
+                staleCheckAt =
+                    Time.realtimeSinceStartup + 0.2f;
+        }
+        void OnApplicationPause(bool pausedApp)
+        {
+            if (!pausedApp
+                && activePointer != int.MinValue)
+                staleCheckAt =
+                    Time.realtimeSinceStartup + 0.2f;
+        }
+        void Update()
+        {
+            if (staleCheckAt < 0f
+                || Time.realtimeSinceStartup
+                    < staleCheckAt)
+                return;
+            staleCheckAt = -1f;
+            if (!ElandrulaGame.PointerOwnerGoneNow(
+                    activePointer))
+                return;
+            if (EventSystem.current != null)
+                base.OnPointerExit(
+                    new PointerEventData(
+                        EventSystem.current)
+                    { pointerId = activePointer });
+            activePointer = int.MinValue;
+            dragMode = 3;
+        }
 
         protected override void OnDisable()
         {
             activePointer = int.MinValue;
             dragMode = 3;
+            staleCheckAt = -1f; // v0.6.111
             base.OnDisable();
         }
 
@@ -460,6 +596,45 @@ namespace Elandrula
             if (sr == null) return;
             sr.velocity = Vector2.zero;
             sr.verticalNormalizedPosition = 1f;
+        }
+        // v0.6.111 audit: is a button/slider
+        // pointer owner gone (lifted while the
+        // app was backgrounded, PointerUp never
+        // delivered)? No owner is never gone; a
+        // mouse owner (negative id) lives while
+        // the button is held; a touch owner
+        // lives while its fingerId is still in
+        // the held set. Internal so the three
+        // UI components above share the exact
+        // decision Smoke asserts.
+        internal static bool PointerOwnerGone(
+            int activePointer, int[] heldFingerIds,
+            bool mouseHeld)
+        {
+            if (activePointer == int.MinValue)
+                return false;
+            if (activePointer < 0)
+                return !mouseHeld;
+            if (heldFingerIds != null)
+                for (int i = 0;
+                    i < heldFingerIds.Length; i++)
+                    if (heldFingerIds[i]
+                        == activePointer)
+                        return false;
+            return true;
+        }
+        internal static bool PointerOwnerGoneNow(
+            int activePointer)
+        {
+            if (activePointer == int.MinValue)
+                return false;
+            if (activePointer < 0)
+                return !Input.GetMouseButton(0);
+            for (int i = 0; i < Input.touchCount; i++)
+                if (Input.GetTouch(i).fingerId
+                    == activePointer)
+                    return false;
+            return true;
         }
         // v0.6.88 audit: seen veins pulse at
         // alpha 0.92 x (0.82..1.0), but escape
@@ -1183,7 +1358,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.110";
+        const string AppVersionFallback = "0.6.111";
         static string AppVersion()
         {
             string v = Application.version;

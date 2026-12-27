@@ -2013,6 +2013,71 @@ namespace Elandrula.EditorTools
                 swaySettleOk = false;
                 renderStepOk = false;
             }
+            // v0.6.111: a button/slider owner
+            // lifted while backgrounded (missed
+            // PointerUp) is dropped on focus
+            // regain; a still-held owner, no
+            // owner and a held mouse all keep
+            // ownership. All three components
+            // carry the focus callback.
+            bool pointerOwnerOk = false;
+            try
+            {
+                var gtP = typeof(Elandrula.ElandrulaGame);
+                var mGone = gtP.GetMethod(
+                    "PointerOwnerGone",
+                    System.Reflection.BindingFlags
+                        .NonPublic
+                    | System.Reflection.BindingFlags
+                        .Static);
+                bool G(int owner, int[] held,
+                        bool mouse) =>
+                    mGone != null && (bool)mGone.Invoke(
+                        null, new object[]
+                            { owner, held, mouse });
+                var asm = gtP.Assembly;
+                bool HasFocusCb(string typeName)
+                {
+                    var t = asm.GetType(
+                        "Elandrula." + typeName);
+                    if (t == null) return false;
+                    var m = t.GetMethod(
+                        "OnApplicationFocus",
+                        System.Reflection.BindingFlags
+                            .NonPublic
+                        | System.Reflection.BindingFlags
+                            .Instance
+                        | System.Reflection.BindingFlags
+                            .DeclaredOnly);
+                    return m != null;
+                }
+                pointerOwnerOk = mGone != null
+                    // second finger lifted in the
+                    // background: owner 1, nobody held
+                    && G(1, new int[0], false)
+                    // owner still held (screenshot)
+                    && !G(1, new[] { 0, 1 }, false)
+                    && !G(0, new[] { 0 }, false)
+                    // other finger held, owner gone
+                    && G(1, new[] { 0 }, false)
+                    // no owner is never gone
+                    && !G(int.MinValue,
+                        new int[0], false)
+                    // mouse owner lives while held
+                    && !G(-1, new int[0], true)
+                    && G(-1, new int[0], false)
+                    && HasFocusCb("GuardedButton")
+                    && HasFocusCb(
+                        "ScrollFriendlySlider")
+                    && HasFocusCb("WordPressVisual");
+                Debug.Log("[ElandrulaSmoke] "
+                    + "pointerOwnerOk="
+                    + pointerOwnerOk);
+            }
+            catch
+            {
+                pointerOwnerOk = false;
+            }
             bool player = GameObject.Find("Player") != null;
             // v0.6.95: she is inactive in the menu
             // by design (picture menu); Find
@@ -2087,6 +2152,7 @@ namespace Elandrula.EditorTools
                     && touchPedOk
                     && swaySettleOk
                     && renderStepOk
+                    && pointerOwnerOk
                     && shelfCount == 0
                     ? 0 : 2);
         }
