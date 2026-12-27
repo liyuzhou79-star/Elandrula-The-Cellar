@@ -1732,6 +1732,7 @@ namespace Elandrula.EditorTools
             bool hudFadeOk = false; // v0.6.161
             bool coverClickOk = false; // v0.6.162
             bool fpsWindowOk = false; // v0.6.163
+            bool screamSegOk = false; // v0.6.165
             try
             {
                 var gtR = typeof(Elandrula.ElandrulaGame);
@@ -2339,6 +2340,20 @@ namespace Elandrula.EditorTools
                 Debug.Log("[ElandrulaSmoke] "
                     + "fpsWindowOk="
                     + fpsWindowOk);
+                // v0.6.165: scream rotation
+                // index must stay static so
+                // the Restart scene reload
+                // keeps the rotation (never
+                // repeats back to back) like
+                // the menu route
+                var fSeg = gtR.GetField(
+                    "screamSegIdx", rbfR);
+                screamSegOk = fSeg != null
+                    && fSeg.IsStatic
+                    && fSeg.GetValue(null) is int;
+                Debug.Log("[ElandrulaSmoke] "
+                    + "screamSegOk="
+                    + screamSegOk);
                 // v0.6.160: the four Raw tables
                 // only feed the scaled copies at
                 // static init and IntroBoxes is
@@ -2607,6 +2622,7 @@ namespace Elandrula.EditorTools
                 hudFadeOk = false;
                 coverClickOk = false;
                 fpsWindowOk = false;
+                screamSegOk = false;
             }
             // v0.6.106: slow sines ride one
             // wrapped phase (period 200pi; every
@@ -4256,6 +4272,7 @@ namespace Elandrula.EditorTools
                     && hudFadeOk
                     && coverClickOk
                     && fpsWindowOk
+                    && screamSegOk
                     && slowPhaseOk
                     && steadyTransformOk
                     && lockGuardOk

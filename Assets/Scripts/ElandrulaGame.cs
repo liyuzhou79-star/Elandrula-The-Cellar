@@ -2172,7 +2172,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.164";
+        const string AppVersionFallback = "0.6.165";
         static string AppVersion()
         {
             string v = Application.version;
@@ -2353,7 +2353,21 @@ namespace Elandrula
         // the shared-clip seek offsets.
         static readonly float[] SighChoices =
             { 70f, 80f, 85f, 90f, 95f };
-        int screamSegIdx = -1;
+        // v0.6.165 audit: the scream rotation
+        // continues across runs and never
+        // repeats back to back (v0.6.37), but
+        // as an instance field the death/win
+        // Restart route (scene reload) reset
+        // it to -1 and re-rolled a random
+        // start, so the same segment could
+        // play twice in a row across the
+        // restart while the pause-to-menu
+        // route kept the rotation. Static
+        // like introPlayed/flashOn: survives
+        // the reload, cold start still picks
+        // a random first segment, never
+        // persisted.
+        static int screamSegIdx = -1;
         float sighTimer = -1f, sighWait;
         AudioClip[] stepClips;
         float stepAcc, flashSputterUntil, musicDuckUntil;
