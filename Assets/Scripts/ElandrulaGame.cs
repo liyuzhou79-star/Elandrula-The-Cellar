@@ -1505,7 +1505,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.120";
+        const string AppVersionFallback = "0.6.121";
         static string AppVersion()
         {
             string v = Application.version;
@@ -1669,14 +1669,13 @@ namespace Elandrula
         // v0.1.7 flashlight feel: fade level, rare micro
         // flicker, near spill light; post FX handles
         Light flashSpill;
-        float flashLevel = 1f, flashFlickerUntil;
-        float nextFlashFlicker = 18f;
+        float flashLevel = 1f; // v0.6.121: micro-flicker dead chain removed
         // v0.4.8 lens feel: filament afterglow on
         // switch-off (exp decay, colour sinks to deep
         // orange) + warm-up on switch-on; one shared
         // phase drives both brightness tiers, spill
         // and beam cone in sync
-        float flashAfterglow, flashWarmup;
+        float flashAfterglow; // v0.6.121: warmup fed only unread heatK
         ChromaticAberration postChroma;
         Vignette postVig; // v0.6.3 menu strong vignette
         float postChromaBase = 0.03f; // v0.6.3 less fringe (purple cast)
@@ -1734,7 +1733,7 @@ namespace Elandrula
         // v0.2.9 fake volumetric beam cone + door
         // spill: single additive cone, raycast-truncated
         // at walls; spill light boosts near open doors
-        float beamLen = 9f, doorSpillK;
+        float beamLen = 9f; // v0.6.121: doorSpillK never read
         // v0.5.5 dynamic shadow bias state
         float shadowBiasCur = 0.02f,
             shadowNormalCur = 0.25f,
@@ -10718,7 +10717,6 @@ namespace Elandrula
             // v0.4.5 regional tone restarts neutral
             regionTemp = 0f; regionTint = 0f;
             regionSat = 0f; // v0.6.13 audit
-            flashFlickerUntil = 0f;
             flashSputterUntil = 0f;
             musicDuckUntil = 0f;
             if (rippleGo != null)
@@ -10733,7 +10731,7 @@ namespace Elandrula
             // v0.5.0 audit: new-system residue
             echoPend.Clear();
             doorThudPend.Clear(); // v0.5.3
-            flashAfterglow = 0f; flashWarmup = 0f;
+            flashAfterglow = 0f;
             // v0.5.8 no breath-mist residue into run
             breathMistTimer = 1.6f;
             if (breathMist != null) breathMist.Clear();
@@ -10742,7 +10740,7 @@ namespace Elandrula
             // ride into the opening seconds (far
             // bias made the spawn door shadow float
             // before it glued); reset + write back
-            beamLen = 9f; doorSpillK = 0f;
+            beamLen = 9f;
             shadowBiasCur = 0.02f;
             shadowNormalCur = 0.25f;
             shadowStrengthCur = 0.85f;
@@ -11203,10 +11201,10 @@ namespace Elandrula
         {
             flashOn = !flashOn;
             RefreshFlashButton(); // v0.6.30
-            // v0.4.8 filament: cooling afterglow when
-            // switched off, warm-up when switched on
-            if (flashOn) { flashWarmup = 1f; flashAfterglow = 0f; }
-            else { flashAfterglow = 1f; flashWarmup = 0f; }
+            // v0.4.8 filament: cooling afterglow
+            // when switched off (v0.6.121: the
+            // warm-up half fed only unread heatK)
+            flashAfterglow = flashOn ? 0f : 1f;
             PlaySfx(flashClip, flashOn ? 0.85f : 0.65f,
                 flashOn ? 1.18f : 0.86f);
         }
@@ -11430,6 +11428,37 @@ namespace Elandrula
             bool rootActive)
         {
             return hasRoot && rootActive;
+        }
+
+        // v0.6.121 audit: flashlight dead chain.
+        // Gen-1 lamp is fixed colour (v0.6.5),
+        // micro-flicker was switched off with
+        // false&&, and the door-spill light is
+        // created disabled at intensity 0 and
+        // never re-enabled anywhere, yet Update
+        // still decayed a warm-up value feeding
+        // only the unread heatK, tested a flick
+        // factor that was always 1, ANDed a
+        // constant-false sputter bool, and
+        // eased doorSpillK toward a target that
+        // was always 0 into a field nothing
+        // read. The live values are unchanged:
+        // switch fade level, the cooling tail
+        // (afterglow squared, capped 16%) while
+        // off in game, and 75 * eff * sputterK.
+        static float FlashEff(float flashLevel,
+            bool flashOn, bool playing,
+            float afterglow)
+        {
+            if (!flashOn && playing)
+                return Mathf.Max(flashLevel,
+                    0.16f * afterglow * afterglow);
+            return flashLevel;
+        }
+        static float FlashIntensity(float eff,
+            float sputterK)
+        {
+            return 75f * eff * sputterK;
         }
 
         // v0.6.92 audit: closest point on the XZ
@@ -12415,7 +12444,6 @@ namespace Elandrula
                     sputterK = 0.30f + 0.15f * Mathf.Abs(
                         Mathf.Sin(sputterT * 31f));
             }
-            bool sputter = false;
             // v0.1.7: switch fades in/out (~0.12s) instead
             // of a hard cut; rare micro-flicker while playing
             float flashTarget = flashOn
@@ -12450,28 +12478,19 @@ namespace Elandrula
             // only in game - menu/settlement keep no
             // residue, darkness floor unchanged
             if (state != State.Playing)
-            { flashAfterglow = 0f; flashWarmup = 0f; }
+                flashAfterglow = 0f;
             // v0.5.0 audit: filament cools/heats in
             // real time; scaled dt froze the orange
             // tail for the whole pause
             float fdt = Time.unscaledDeltaTime;
             flashAfterglow *= Mathf.Exp(-fdt / 0.30f);
-            flashWarmup *= Mathf.Exp(-fdt / 0.16f);
             if (flashAfterglow < 0.01f) flashAfterglow = 0f;
-            if (flashWarmup < 0.01f) flashWarmup = 0f;
             // effective level: switch fade, plus a dim
             // cooling tail (<=16%) after switch-off;
             // same phase for both brightness tiers
-            float flashEff = flashLevel;
-            if (!flashOn && state == State.Playing)
-                flashEff = Mathf.Max(flashEff,
-                    0.16f * flashAfterglow
-                    * flashAfterglow);
-            // colour sinks to deep orange while cooling
-            // / heating, back to warm white at full heat
-            float heatK = flashOn
-                ? 1f - 0.75f * flashWarmup
-                : flashAfterglow;
+            float flashEff = FlashEff(flashLevel,
+                flashOn, state == State.Playing,
+                flashAfterglow); // v0.6.121
             Color flashCol =
                 new Color(1f, 0.93f, 0.82f); // v0.6.5 gen-1
             // v0.6.58 audit: constant colour, write
@@ -12482,23 +12501,14 @@ namespace Elandrula
             // frame and blocked everything below
             if (flash != null && flash.color != flashCol)
                 flash.color = flashCol;
-            if (false && state == State.Playing && flashOn && !lbActive
-                && Time.time >= nextFlashFlicker) // v0.6.5 no micro flicker
-            {
-                nextFlashFlicker = Time.time
-                    + UnityEngine.Random.Range(14f, 30f);
-                flashFlickerUntil = Time.time + 0.18f;
-            }
-            float flick = 1f;
-            if (Time.time < flashFlickerUntil)
-                flick = 0.82f + UnityEngine.Random.value
-                    * 0.18f;
-            bool flashLit = flashEff > 0.01f && !sputter;
+            // v0.6.121: micro-flicker dead chain
+            // removed (flick was always 1)
+            bool flashLit = flashEff > 0.01f;
             if (flash != null
                 && flash.enabled != flashLit)
                 flash.enabled = flashLit;
-            float flashInt = 75f // v0.6.6 fixed brighter tier
-                * flashEff * flick * sputterK;
+            float flashInt = FlashIntensity(
+                flashEff, sputterK); // v0.6.6 tier
             if (flash != null
                 && flash.intensity != flashInt)
                 flash.intensity = flashInt;
@@ -12541,37 +12551,10 @@ namespace Elandrula
                     flash.shadowStrength =
                         shadowStrengthCur;
             }
-            // v0.2.9 door spill: near an open door and
-            // facing it, the warm spill light steps up
-            // (light pouring into the room beyond);
-            // closed/far eases back. No new light source.
-            float spillTarget = 0f;
-            if (state == State.Playing
-                && flash != null && flash.enabled
-                && flashSpill != null
-                && flashSpill.enabled) // v0.6.22 spill off: no door loop
-            {
-                Vector3 pp2 = playerT.position;
-                Vector3 fw = camT.forward; fw.y = 0f;
-                if (fw.sqrMagnitude > 0.001f)
-                {
-                    fw.Normalize();
-                    for (int i = 0; i < doors.Count; i++)
-                    {
-                        var dr = doors[i];
-                        if (dr.angle < 0.45f) continue;
-                        Vector3 to = dr.pos - pp2; to.y = 0f;
-                        float d2 = to.sqrMagnitude;
-                        if (d2 > 3.6f * 3.6f || d2 < 0.04f)
-                            continue;
-                        if (Vector3.Dot(fw,
-                                to / Mathf.Sqrt(d2)) > 0.35f)
-                        { spillTarget = 1f; break; }
-                    }
-                }
-            }
-            doorSpillK = Mathf.MoveTowards(doorSpillK,
-                spillTarget, dt * 1.8f);
+            // v0.6.121: door-spill dead chain
+            // removed (spill light disabled at
+            // build, target always 0, result
+            // never read)
             // v0.6.22 spill/dust disabled at build;
             // no per-frame writes for dead systems
             // v0.6.4 no visible beam cone (gen-1 spot
@@ -13152,7 +13135,7 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 if (breathMistMat != null)
                 {
                     float mistA = mistLive
-                        ? flashLevel * flick * sputterK
+                        ? flashLevel * sputterK
                         : 0f;
                     // v0.6.0 audit: threshold write,
                     // was a material write every frame

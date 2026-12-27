@@ -2422,6 +2422,46 @@ namespace Elandrula.EditorTools
             {
                 deadSimOk = false;
             }
+            // v0.6.121: flashlight dead chain
+            // removed; live eff/intensity values
+            // pinned (cooling tail, 75 tier,
+            // encounter sputter dimming)
+            bool flashDeadOk = false;
+            try
+            {
+                var gtF = typeof(Elandrula.ElandrulaGame);
+                var bfF = System.Reflection.BindingFlags
+                    .NonPublic
+                    | System.Reflection.BindingFlags.Static;
+                var mEff = gtF.GetMethod("FlashEff", bfF);
+                var mInt = gtF.GetMethod(
+                    "FlashIntensity", bfF);
+                float E(float a, bool b, bool c,
+                        float d) =>
+                    mEff == null ? -99f
+                    : (float)mEff.Invoke(null,
+                        new object[] { a, b, c, d });
+                float I(float a, float b) =>
+                    mInt == null ? -99f
+                    : (float)mInt.Invoke(null,
+                        new object[] { a, b });
+                flashDeadOk = mEff != null
+                    && mInt != null
+                    && E(1f, true, true, 0f) == 1f
+                    && E(0f, false, true, 1f) == 0.16f
+                    && E(0f, false, true, 0.5f) == 0.04f
+                    && E(0f, false, false, 1f) == 0f
+                    && E(0.5f, false, true, 1f) == 0.5f
+                    && I(1f, 1f) == 75f
+                    && I(1f, 0.4f) == 30f
+                    && I(0f, 1f) == 0f;
+                Debug.Log("[ElandrulaSmoke] "
+                    + "flashDeadOk=" + flashDeadOk);
+            }
+            catch
+            {
+                flashDeadOk = false;
+            }
             bool player = GameObject.Find("Player") != null;
             // v0.6.95: she is inactive in the menu
             // by design (picture menu); Find
@@ -2506,6 +2546,7 @@ namespace Elandrula.EditorTools
                     && dormantOk
                     && stageGuardOk
                     && deadSimOk
+                    && flashDeadOk
                     && shelfCount == 0
                     ? 0 : 2);
         }
