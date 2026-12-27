@@ -2172,7 +2172,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.163";
+        const string AppVersionFallback = "0.6.164";
         static string AppVersion()
         {
             string v = Application.version;
@@ -2357,7 +2357,16 @@ namespace Elandrula
         float sighTimer = -1f, sighWait;
         AudioClip[] stepClips;
         float stepAcc, flashSputterUntil, musicDuckUntil;
-        bool flashOn = true;
+        // v0.6.164 audit: flashOn is kept across
+        // runs (v0.6.30), but as an instance field
+        // the death/win Restart route (scene
+        // reload) reset it to on while the
+        // pause-to-menu route kept it off -- the
+        // next run's lamp and button label flipped
+        // by restart route alone. Static like
+        // introPlayed: survives the reload, cold
+        // start still defaults on, never persisted
+        static bool flashOn = true;
         // v0.1.7 flashlight feel: fade level, rare micro
         // flicker, near spill light; post FX handles
         Light flashSpill;

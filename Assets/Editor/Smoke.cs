@@ -3300,8 +3300,16 @@ namespace Elandrula.EditorTools
                     mInt == null ? -99f
                     : (float)mInt.Invoke(null,
                         new object[] { a, b });
+                // v0.6.164: flashOn must stay static
+                // so the Restart scene reload keeps
+                // the lamp switch like the menu route
+                var fFlashOn = gtF.GetField("flashOn",
+                    bfF);
                 flashDeadOk = mEff != null
                     && mInt != null
+                    && fFlashOn != null
+                    && fFlashOn.IsStatic
+                    && fFlashOn.GetValue(null) is bool
                     && E(1f, true, true, 0f) == 1f
                     && E(0f, false, true, 1f) == 0.16f
                     && E(0f, false, true, 0.5f) == 0.04f
