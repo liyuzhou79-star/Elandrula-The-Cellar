@@ -1930,7 +1930,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.153";
+        const string AppVersionFallback = "0.6.154";
         static string AppVersion()
         {
             string v = Application.version;
@@ -2385,21 +2385,17 @@ namespace Elandrula
         // ways at a junction of long corridors
         readonly List<AudioSource> echoPool =
             new List<AudioSource>();
-        // v0.4.7 pipe knock + water flow: real pipe/
-        // valve/flange points registered at build,
-        // occasional thermal-expansion knocks (3D,
-        // occlusion low-pass, regional character)
-        // and a faint flow loop only audible near
-        // the pipework
-        readonly List<Vector3> pipeKnockPts =
-            new List<Vector3>();
-        AudioSource pipeKnockSrc, pipeFlowSrc;
-        AudioLowPassFilter pipeKnockLP;
-        float nextPipeKnockAt = 18f;
-        float pipeKnock2At, pipeKnock2Vol;
-        Vector3 pipeKnock2Pos;
-        float pipeFlowCheckAt, pipeFlowDist = 99f;
-        Vector3 pipeFlowPos;
+        // v0.6.154 audit: pipe knock + water
+        // flow chain removed whole. Its point
+        // list was never filled after the pipe
+        // geometry build retired (v0.6.4 /
+        // v0.6.33), so the knock gate was
+        // always false and the flow distance
+        // always 99 (target volume always 0)
+        // even with the dormant layers live;
+        // two resident sources + reverb + low
+        // passes rode every session for
+        // sounds that could never play.
         // v0.5.3 door sound space: door creak/latch/
         // knob play on a 3D source at the door with
         // reverb of the space beyond it (small room
@@ -8596,51 +8592,6 @@ namespace Elandrula
                 elp.cutoffFrequency = 1100f;
                 echoPool.Add(es);
             }
-            // v0.4.7 pipe knock: 3D metallic tick
-            // (flash click pitched down) + reverb +
-            // occlusion low-pass, set per knock
-            var pko = new GameObject("PipeKnock");
-            pko.transform.SetParent(transform, false);
-            pipeKnockSrc = pko.AddComponent<AudioSource>();
-            pipeKnockSrc.spatialBlend = 1f;
-            pipeKnockSrc.minDistance = 2.5f;
-            pipeKnockSrc.maxDistance = 34f;
-            pipeKnockSrc.dopplerLevel = 0f;
-            pipeKnockSrc.rolloffMode =
-                AudioRolloffMode.Logarithmic;
-            pipeKnockSrc.playOnAwake = false;
-            AddReverb(pipeKnockSrc);
-            pipeKnockLP = pko.AddComponent<
-                AudioLowPassFilter>();
-            pipeKnockLP.cutoffFrequency = 16000f;
-            // v0.4.7 water flow: drip loop pitched
-            // down through a low-pass, positioned at
-            // the nearest pipe point, volume by
-            // distance in Update (near pipes only)
-            var pfo = new GameObject("PipeFlow");
-            pfo.transform.SetParent(transform, false);
-            pipeFlowSrc = pfo.AddComponent<AudioSource>();
-            pipeFlowSrc.spatialBlend = 1f;
-            pipeFlowSrc.minDistance = 1.5f;
-            pipeFlowSrc.maxDistance = 12f;
-            pipeFlowSrc.dopplerLevel = 0f;
-            pipeFlowSrc.rolloffMode =
-                AudioRolloffMode.Logarithmic;
-            pipeFlowSrc.playOnAwake = false;
-            pipeFlowSrc.loop = true;
-            pipeFlowSrc.volume = 0f;
-            pipeFlowSrc.pitch = 0.55f;
-            if (DormantClipShouldLoad(
-                    OnlyDoorFlashAudio))
-                pipeFlowSrc.clip =
-                    Resources.Load<AudioClip>(
-                        "Audio/drip"); // v0.6.126
-            var pflp = pfo.AddComponent<
-                AudioLowPassFilter>();
-            pflp.cutoffFrequency = 700f;
-            if (!OnlyDoorFlashAudio
-                && pipeFlowSrc.clip != null)
-                pipeFlowSrc.Play();
             // v0.5.3 door one-shots: 3D at the door,
             // space reverb + occlusion set per play;
             // v0.6.0 audit: 4-source round-robin pool
@@ -8708,8 +8659,7 @@ namespace Elandrula
             // Everything else stays dormant.
             AudioSource[] mute = { musicLowSrc,
                 ambLoopSrc, dripLoopSrc,
-                bodySrc, eventSrc, omenSrc,
-                pipeKnockSrc, pipeFlowSrc };
+                bodySrc, eventSrc, omenSrc };
             // v0.6.22 audit: mute alone left dormant
             // loops decoding and one-shots taking
             // voices; stop + disable so they truly
@@ -8740,8 +8690,6 @@ namespace Elandrula
                 if (ds != null) ds.volume = sfxVol;
             foreach (var es in echoPool)
                 if (es != null) es.volume = sfxVol;
-            if (pipeKnockSrc != null)
-                pipeKnockSrc.volume = sfxVol;
             foreach (var ds3 in doorPool)
                 if (ds3 != null) ds3.volume = sfxVol;
             foreach (var da3 in doorAirPool)
@@ -10724,9 +10672,6 @@ namespace Elandrula
                 ^ (int)(Time.realtimeSinceStartup * 1000f));
             nextDripAt = Time.time + RRange(1.5f, 4f);
             nextEventAt = Time.time + RRange(6f, 14f);
-            nextPipeKnockAt = Time.time
-                + RRange(10f, 22f);
-            pipeKnock2At = 0f;
             stillFor = 0f; stillK = 0f; pantK = 0f;
             // v0.4.0 audit: no menu/encounter timer
             // residue into the run (flash
@@ -10765,9 +10710,6 @@ namespace Elandrula
             }
             if (doorCreakSrc != null)
                 doorCreakSrc.volume = 0f;
-            pipeFlowDist = 99f;
-            if (pipeFlowSrc != null)
-                pipeFlowSrc.volume = 0f;
             lbNextAt = Time.time + UnityEngine.Random.Range(9f, 14f); // v0.6.36 user: slightly sooner
             lbGapStart = Time.time; // v0.6.51
             lbRetryUntil = 0f;
@@ -11070,18 +11012,13 @@ namespace Elandrula
                 if (pause) src.Pause(); else src.UnPause();
             }
             // v0.5.0 audit: sources added after the
-            // v0.3.0 list (echo pool v0.4.2, pipe
-            // knock v0.4.7) kept sounding through
-            // the pause menu; freeze them too.
+            // v0.3.0 list (echo pool v0.4.2) kept
+            // sounding through the pause menu;
+            // freeze them too.
             foreach (var src in echoPool)
             {
                 if (src == null) continue;
                 if (pause) src.Pause(); else src.UnPause();
-            }
-            if (pipeKnockSrc != null)
-            {
-                if (pause) pipeKnockSrc.Pause();
-                else pipeKnockSrc.UnPause();
             }
             // v0.6.0 audit: door one-shot pools
             // (v0.5.3 sources, pooled this round)
@@ -13347,145 +13284,6 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                         : RRange(0.8f, 1.1f);
                     eventSrc.PlayOneShot(rumbleClip,
                         0.9f * evVol);
-                }
-            }
-            // v0.4.7 pipe thermal knocks: occasional,
-            // restrained, at a real pipe/valve point
-            // 4-22m away when one exists; regional
-            // pitch/rate, occlusion muffling, north
-            // road often answers with a second knock
-            if (!OnlyDoorFlashAudio
-                && state == State.Playing && !paused
-                && pipeKnockSrc != null
-                && flashClip != null
-                && pipeKnockPts.Count > 0
-                && playerT != null)
-            {
-                if (pipeKnock2At > 0f
-                    && Time.time >= pipeKnock2At)
-                {
-                    pipeKnock2At = 0f;
-                    float k2Vol;
-                    pipeKnockSrc.transform.position =
-                        pipeKnock2Pos;
-                    ApplyOcclusion(pipeKnockLP,
-                        pipeKnock2Pos, out k2Vol);
-                    pipeKnockSrc.PlayOneShot(flashClip,
-                        pipeKnock2Vol * k2Vol);
-                }
-                if (Time.time >= nextPipeKnockAt)
-                {
-                    int pkRegion = SoundRegion();
-                    nextPipeKnockAt = Time.time
-                        + (pkRegion == 1
-                            ? RRange(14f, 26f)
-                            : pkRegion == 3
-                                ? RRange(22f, 38f)
-                                : RRange(16f, 34f));
-                    Vector3 kp = pipeKnockPts[
-                        runRng.Next(pipeKnockPts.Count)];
-                    for (int tries = 0; tries < 8; tries++)
-                    {
-                        var cand = pipeKnockPts[
-                            runRng.Next(
-                                pipeKnockPts.Count)];
-                        float cdx = cand.x
-                            - playerT.position.x;
-                        float cdz = cand.z
-                            - playerT.position.z;
-                        float cd = cdx * cdx + cdz * cdz;
-                        if (cd > 16f && cd < 484f)
-                        { kp = cand; break; }
-                    }
-                    pipeKnockSrc.transform.position = kp;
-                    float pkVol;
-                    ApplyOcclusion(pipeKnockLP, kp,
-                        out pkVol);
-                    pipeKnockSrc.pitch = pkRegion == 1
-                        ? RRange(0.5f, 0.68f)
-                        : pkRegion == 3
-                            ? RRange(0.72f, 0.95f)
-                            : pkRegion == 2
-                                ? RRange(0.42f, 0.6f)
-                                : RRange(0.55f, 0.8f);
-                    float knockVol = RRange(0.16f, 0.3f);
-                    pipeKnockSrc.PlayOneShot(flashClip,
-                        knockVol * pkVol);
-                    if (RVal() < (pkRegion == 2
-                            ? 0.55f : 0.3f))
-                    {
-                        pipeKnock2At = Time.time
-                            + RRange(0.35f, 0.9f);
-                        pipeKnock2Pos = kp;
-                        pipeKnock2Vol = knockVol
-                            * RRange(0.4f, 0.7f);
-                    }
-                }
-            }
-            // v0.4.7 water flow near pipes: nearest
-            // pipe point rechecked 4x/s, faint surge
-            // only within ~9m, silent in menu/pause
-            if (!OnlyDoorFlashAudio && pipeFlowSrc != null)
-            {
-                if (state == State.Playing
-                    && playerT != null
-                    && Time.time >= pipeFlowCheckAt)
-                {
-                    pipeFlowCheckAt = Time.time + 0.25f;
-                    float best = 9801f;
-                    for (int i = 0;
-                        i < pipeKnockPts.Count; i++)
-                    {
-                        float fdx = pipeKnockPts[i].x
-                            - playerT.position.x;
-                        float fdz = pipeKnockPts[i].z
-                            - playerT.position.z;
-                        float fd = fdx * fdx + fdz * fdz;
-                        if (fd < best)
-                        {
-                            best = fd;
-                            pipeFlowPos = pipeKnockPts[i];
-                        }
-                    }
-                    pipeFlowDist = Mathf.Sqrt(best);
-                    pipeFlowSrc.transform.position =
-                        pipeFlowPos;
-                }
-                float flowT = state == State.Playing
-                    && !paused
-                    ? Mathf.Clamp01(
-                        (9f - pipeFlowDist) / 7f)
-                        * 0.11f * sfxVol
-                        * (0.75f + 0.25f * Mathf.Sin(
-                            slowPhase * 0.35f))
-                    : 0f;
-                // v0.5.0 audit: at the old 0.08/s the
-                // flow stayed audible ~1.4s into the
-                // pause menu; duck fast, swell slow
-                // v0.6.103: change-only volume;
-                // the pitch sine never settles, so
-                // only write it while audible or
-                // swelling in -- at zero volume in
-                // menu/pause/far from pipes it was
-                // an inaudible write every frame
-                float flowVolNext = LoopLevelNext(
-                    pipeFlowSrc.volume, flowT,
-                    Time.unscaledDeltaTime
-                        * (flowT <= 0f ? 0.6f : 0.08f));
-                if (ValueNeedsWrite(
-                        pipeFlowSrc.volume,
-                        flowVolNext))
-                    pipeFlowSrc.volume = flowVolNext;
-                if (flowVolNext > 0f || flowT > 0f)
-                {
-                    float flowPitchNext = 0.52f
-                        + 0.05f * Mathf.Sin(
-                            slowPhase * 0.22f);
-                    if (ValueNeedsWrite(
-                            pipeFlowSrc.pitch,
-                            flowPitchNext))
-                        pipeFlowSrc.pitch =
-                            flowPitchNext;
                 }
             }
             // music duck under the scream; v0.2.1 menu

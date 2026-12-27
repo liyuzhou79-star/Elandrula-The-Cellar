@@ -1722,6 +1722,7 @@ namespace Elandrula.EditorTools
             bool counterDeadOk = false; // v0.6.151
             bool wordStaleOk = false; // v0.6.152
             bool sliderGlideOk = false; // v0.6.153
+            bool pipeDeadOk = false; // v0.6.154
             try
             {
                 var gtR = typeof(Elandrula.ElandrulaGame);
@@ -2079,6 +2080,31 @@ namespace Elandrula.EditorTools
                 Debug.Log("[ElandrulaSmoke] "
                     + "sliderGlideOk="
                     + sliderGlideOk);
+                // v0.6.154: pipe knock/flow dead
+                // chain stays gone (point list
+                // was never filled); the live
+                // door pools beside it stay.
+                var bfPipe = System.Reflection
+                    .BindingFlags.NonPublic
+                    | System.Reflection.BindingFlags
+                        .Instance;
+                pipeDeadOk =
+                    gtR.GetField("pipeKnockPts",
+                        bfPipe) == null
+                    && gtR.GetField("pipeKnockSrc",
+                        bfPipe) == null
+                    && gtR.GetField("pipeFlowSrc",
+                        bfPipe) == null
+                    && gtR.GetField("nextPipeKnockAt",
+                        bfPipe) == null
+                    && gtR.GetField("pipeFlowDist",
+                        bfPipe) == null
+                    && gtR.GetField("doorPool",
+                        bfPipe) != null
+                    && gtR.GetField("doorAirPool",
+                        bfPipe) != null;
+                Debug.Log("[ElandrulaSmoke] "
+                    + "pipeDeadOk=" + pipeDeadOk);
                 // v0.6.148: prop templates are
                 // destroyed after their clones
                 // land. Group invariant, checked
@@ -2223,6 +2249,7 @@ namespace Elandrula.EditorTools
                 counterDeadOk = false;
                 wordStaleOk = false;
                 sliderGlideOk = false;
+                pipeDeadOk = false;
             }
             // v0.6.106: slow sines ride one
             // wrapped phase (period 200pi; every
@@ -3146,8 +3173,6 @@ namespace Elandrula.EditorTools
                     as AudioSource;
                 var ambLoop = F("ambLoopSrc")
                     as AudioSource;
-                var pipeFlow = F("pipeFlowSrc")
-                    as AudioSource;
                 dormantClipOk = mLoad != null
                     && !L(true) && L(false)
                     && F("dripOneClip") == null
@@ -3157,8 +3182,6 @@ namespace Elandrula.EditorTools
                     && dripLoop.clip == null
                     && ambLoop != null
                     && ambLoop.clip == null
-                    && pipeFlow != null
-                    && pipeFlow.clip == null
                     && F("doorClip") != null
                     && F("flashClip") != null
                     && F("creakClip") != null;
@@ -3844,6 +3867,7 @@ namespace Elandrula.EditorTools
                     && counterDeadOk
                     && wordStaleOk
                     && sliderGlideOk
+                    && pipeDeadOk
                     && slowPhaseOk
                     && steadyTransformOk
                     && lockGuardOk
