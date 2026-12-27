@@ -369,6 +369,10 @@ namespace Elandrula
         ScrollRect parentScroll;
         int dragMode; // 0 undecided, 1 value, 2 scroll
         Vector2 pressPos;
+        // v0.6.156 audit: page position at
+        // press (see PageMovedSincePress)
+        Vector2 pressContentPos;
+        bool pressContentValid;
         // v0.6.53 audit: a second finger on the
         // same slider overwrote pressPos/dragMode
         // and its drags set the value from its own
@@ -416,6 +420,7 @@ namespace Elandrula
             ReleaseScrollClaim(); // v0.6.150
             activePointer = int.MinValue;
             dragMode = 3;
+            pressContentValid = false; // v0.6.156
         }
 
         // v0.6.150 audit: slider and page
@@ -453,12 +458,47 @@ namespace Elandrula
             if (g != null)
                 g.ReleasePointer(activePointer);
         }
+        // v0.6.156 audit: ownership (v0.6.150)
+        // and glide velocity (v0.6.153) were
+        // guarded, but not displacement. One
+        // finger held on a SETTINGS slider
+        // (undecided, no claim yet) while a
+        // second finger scrolled the page and
+        // lifted: once the glide decayed or
+        // clamped at the page end, owner and
+        // velocity were both clean, yet the
+        // slider had ridden the content up to
+        // the full 160-unit scroll range away
+        // from the held finger. Lifting then
+        // tap-set from the displaced slider
+        // (value off by up to ~0.2), and a
+        // horizontal drag beginning after the
+        // scroll jumped the same way at
+        // SetFromPointer. A press whose page
+        // has since moved is dead until
+        // re-press; a normal press zeroes the
+        // velocity and the content never
+        // moves, so it is value-identical.
+        bool PageMovedSincePress()
+        {
+            if (!pressContentValid
+                || parentScroll == null
+                || parentScroll.content == null)
+                return false;
+            return ElandrulaGame
+                .SliderPageMovedBlocks(
+                    Vector2.Distance(
+                        parentScroll.content
+                            .anchoredPosition,
+                        pressContentPos));
+        }
 
         protected override void OnDisable()
         {
             ReleaseScrollClaim(); // v0.6.150
             activePointer = int.MinValue;
             dragMode = 3;
+            pressContentValid = false; // v0.6.156
             staleCheckAt = -1f; // v0.6.111
             base.OnDisable();
         }
@@ -495,6 +535,15 @@ namespace Elandrula
             if (parentScroll != null)
                 parentScroll.OnInitializePotentialDrag(
                     eventData);
+            // v0.6.156: measure displacement
+            // from where the page rests now
+            // (the initialize above just
+            // zeroed any glide it could)
+            pressContentValid = parentScroll != null
+                && parentScroll.content != null;
+            if (pressContentValid)
+                pressContentPos = parentScroll
+                    .content.anchoredPosition;
         }
 
         public void OnBeginDrag(
@@ -507,6 +556,15 @@ namespace Elandrula
             // drag is dead, value untouched
             if (ScrollOwnedByOther(
                     eventData.pointerId))
+            {
+                dragMode = 3;
+                return;
+            }
+            // v0.6.156: page scrolled under
+            // the held finger since press --
+            // this drag is dead, value
+            // untouched (see PageMovedSincePress)
+            if (PageMovedSincePress())
             {
                 dragMode = 3;
                 return;
@@ -586,7 +644,14 @@ namespace Elandrula
                         parentScroll != null
                         ? parentScroll.velocity
                             .magnitude
-                        : 0f))
+                        : 0f)
+                // v0.6.156: nor after the page
+                // scrolled under the held
+                // finger and came to rest
+                // displaced (owner freed,
+                // velocity decayed, slider no
+                // longer under the finger)
+                && !PageMovedSincePress())
                 SetFromPointer(eventData);
             base.OnPointerUp(eventData);
         }
@@ -970,6 +1035,20 @@ namespace Elandrula
             float velocityMagnitude)
         {
             return !(velocityMagnitude <= 10f);
+        }
+        // v0.6.156 audit: has the page moved
+        // far enough since the slider press
+        // that the slider is no longer where
+        // the finger pressed it (see
+        // PageMovedSincePress)? At or under
+        // 10 units the value shift is under
+        // ~0.015; NaN/infinity blocks too.
+        // Internal so the slider shares the
+        // exact decision Smoke asserts.
+        internal static bool SliderPageMovedBlocks(
+            float displacement)
+        {
+            return !(displacement <= 10f);
         }
         internal static bool PointerOwnerGoneNow(
             int activePointer)
@@ -1930,7 +2009,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.155";
+        const string AppVersionFallback = "0.6.156";
         static string AppVersion()
         {
             string v = Application.version;

@@ -1724,6 +1724,7 @@ namespace Elandrula.EditorTools
             bool sliderGlideOk = false; // v0.6.153
             bool pipeDeadOk = false; // v0.6.154
             bool bootLoopOk = false; // v0.6.155
+            bool sliderPageMovedOk = false; // v0.6.156
             try
             {
                 var gtR = typeof(Elandrula.ElandrulaGame);
@@ -2081,6 +2082,44 @@ namespace Elandrula.EditorTools
                 Debug.Log("[ElandrulaSmoke] "
                     + "sliderGlideOk="
                     + sliderGlideOk);
+                // v0.6.156: slider page-moved
+                // verdict table (still/small
+                // displacement tap-sets, page
+                // scrolled under the held
+                // finger or damaged value
+                // blocks); the press capture
+                // and both call sites stay in
+                // the production source
+                var mMoved = gtR.GetMethod(
+                    "SliderPageMovedBlocks",
+                    rbfS2);
+                bool SM(float v) =>
+                    mMoved != null
+                    && (bool)mMoved.Invoke(null,
+                        new object[] { v });
+                string movedSrc = System.IO.File
+                    .ReadAllText(
+                        Application.dataPath
+                        + "/Scripts/"
+                        + "ElandrulaGame.cs");
+                sliderPageMovedOk =
+                    mMoved != null
+                    && !SM(0f)
+                    && !SM(10f)
+                    && SM(10.1f)
+                    && SM(160f)
+                    && SM(float.NaN)
+                    && SM(float.PositiveInfinity)
+                    && movedSrc.Contains(
+                        "pressContentPos = "
+                        + "parentScroll")
+                    && movedSrc.Contains(
+                        "if (PageMovedSincePress())")
+                    && movedSrc.Contains(
+                        "&& !PageMovedSincePress())");
+                Debug.Log("[ElandrulaSmoke] "
+                    + "sliderPageMovedOk="
+                    + sliderPageMovedOk);
                 // v0.6.154: pipe knock/flow dead
                 // chain stays gone (point list
                 // was never filled); the live
@@ -2307,6 +2346,7 @@ namespace Elandrula.EditorTools
                 wordStaleOk = false;
                 sliderGlideOk = false;
                 pipeDeadOk = false;
+                sliderPageMovedOk = false;
             }
             // v0.6.106: slow sines ride one
             // wrapped phase (period 200pi; every
@@ -3926,6 +3966,7 @@ namespace Elandrula.EditorTools
                     && sliderGlideOk
                     && pipeDeadOk
                     && bootLoopOk
+                    && sliderPageMovedOk
                     && slowPhaseOk
                     && steadyTransformOk
                     && lockGuardOk
