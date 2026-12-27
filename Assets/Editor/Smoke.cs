@@ -2551,6 +2551,52 @@ namespace Elandrula.EditorTools
             {
                 retiredCloneOk = false;
             }
+            // v0.6.124: retired dead code must
+            // stay gone -- four zero-caller
+            // methods (pipe piece builder,
+            // flashlight cookie generator
+            // since cookie=null in v0.6.5,
+            // vignette sprite generator since
+            // postFX, canvas coordinate
+            // helper) and four dead fields
+            // (write-only carry flag,
+            // assign-only pause group, two
+            // never-touched menu-head fields).
+            bool deadCodeOk = false;
+            try
+            {
+                var gtD = typeof(
+                    Elandrula.ElandrulaGame);
+                var bfD = System.Reflection
+                    .BindingFlags.NonPublic
+                    | System.Reflection.BindingFlags
+                        .Instance
+                    | System.Reflection.BindingFlags
+                        .Static;
+                deadCodeOk =
+                    gtD.GetMethod("PipePiece",
+                        bfD) == null
+                    && gtD.GetMethod("FlashCookie",
+                        bfD) == null
+                    && gtD.GetMethod(
+                        "VignetteSprite", bfD) == null
+                    && gtD.GetMethod(
+                        "ScreenToCanvas", bfD) == null
+                    && gtD.GetField("carrying",
+                        bfD) == null
+                    && gtD.GetField("pauseGroup",
+                        bfD) == null
+                    && gtD.GetField("menuHeadBaseY",
+                        bfD) == null
+                    && gtD.GetField("nextMenuTiltAt",
+                        bfD) == null;
+                Debug.Log("[ElandrulaSmoke] "
+                    + "deadCodeOk=" + deadCodeOk);
+            }
+            catch
+            {
+                deadCodeOk = false;
+            }
             bool player = GameObject.Find("Player") != null;
             // v0.6.95: she is inactive in the menu
             // by design (picture menu); Find
@@ -2638,6 +2684,7 @@ namespace Elandrula.EditorTools
                     && flashDeadOk
                     && wordGuardOk
                     && retiredCloneOk
+                    && deadCodeOk
                     && shelfCount == 0
                     ? 0 : 2);
         }

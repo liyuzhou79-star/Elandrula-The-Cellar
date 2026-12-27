@@ -595,7 +595,9 @@ namespace Elandrula
         Camera cam;
         Light flash;
         float yaw, pitch, velY;
-        bool carrying;
+        // v0.6.124 audit: the old carry
+        // flag was write-only (reset at
+        // run start, never read); removed.
         bool ghostEnabled = true; // v0.1.3 settings toggle
         Text ghostToggleLabel;
         // v0.3.3 pause/settings: choices are promises.
@@ -1505,7 +1507,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.123";
+        const string AppVersionFallback = "0.6.124";
         static string AppVersion()
         {
             string v = Application.version;
@@ -1531,7 +1533,11 @@ namespace Elandrula
         float introElapsed = -1f; // v0.6.14 audit: played time, not wall clock
         bool introAnimDone; // v0.6.33: boot waits for this
         Texture2D[] introTexCache;
-        CanvasGroup pauseGroup;
+        // v0.6.124 audit: the pause
+        // CanvasGroup field was assign-
+        // only (pause is instant solid
+        // black, no fade); field removed,
+        // the component itself stays.
         bool pauseTransition, restartTransition;
         int deposited;
         const int BooksTotal = 8; // user 00:57: 8 books
@@ -1711,10 +1717,12 @@ namespace Elandrula
         // v0.2.5 menu head presence: slow breath bob +
         // rare small tilt-and-hold (no body, no jump)
         float menuTilt, menuTiltTarget, menuTiltHoldUntil;
-        float menuHeadBaseY; // v0.6.5 bounds-placed menu head
+        // v0.6.124 audit: two menu-head
+        // fields were declared and never
+        // read or written (menu head is
+        // the picture card now); removed.
         Transform menuHeadCard; // v0.6.35 head-only picture card
         Vector3 menuHeadCardBase;
-        float nextMenuTiltAt = 6f;
         // v0.3.8 menu details: title micro-flicker synced
         // to far door sounds, corner ghost-state line
         Text menuTitleText;
@@ -2859,28 +2867,6 @@ namespace Elandrula
                 }
             }
             return go;
-        }
-
-        // v0.4.6 static pipework detail piece: shared
-        // material kept as-is (no tiled-UV variant) so
-        // the atmosphere merge groups it, no shadow
-        // casting, no collider, joins the cull list.
-        Renderer PipePiece(string name, Vector3 pos,
-            Vector3 scale, Quaternion rot, Material mat,
-            PrimitiveType prim)
-        {
-            var go = GameObject.CreatePrimitive(prim);
-            go.name = name;
-            go.transform.SetParent(transform, false);
-            go.transform.position = pos;
-            go.transform.rotation = rot;
-            go.transform.localScale = scale;
-            var rd = go.GetComponent<Renderer>();
-            rd.sharedMaterial = mat;
-            rd.shadowCastingMode = ShadowCastingMode.Off;
-            atmoRends.Add(rd);
-            Destroy(go.GetComponent<Collider>());
-            return rd;
         }
 
         // Axis-aligned wall with door gaps (gap centres along axis).
@@ -7573,73 +7559,6 @@ namespace Elandrula
             root.SetActive(false); // menu/intro: hidden
         }
 
-        // Radial falloff cookie for the flashlight spot:
-        // 1.0 hotspot in the middle, smooth to 0 at the rim.
-        // v0.4.8 lens feel: coloured cookie - a restrained
-        // warm-inside / cool-outside fringe at the rim and
-        // a few fixed soft smudge blobs + one faint ring
-        // (3-9% darkening), only readable on plain walls;
-        // hotspot and falloff curve unchanged.
-        static Texture2D FlashCookie()
-        {
-            const int S = 256;
-            // smudge centres (cookie space -1..1), radius,
-            // depth: deterministic, off-centre, gentle
-            float[,] smudge = {
-                { -0.34f, 0.28f, 0.30f, 0.085f },
-                { 0.42f, -0.18f, 0.24f, 0.07f },
-                { 0.12f, 0.52f, 0.20f, 0.06f },
-                { -0.55f, -0.42f, 0.26f, 0.075f },
-                { 0.58f, 0.44f, 0.18f, 0.05f },
-            };
-            var tex = new Texture2D(S, S,
-                TextureFormat.RGBA32, false);
-            for (int y = 0; y < S; y++)
-                for (int x = 0; x < S; x++)
-                {
-                    float dx = (x / (float)(S - 1) - 0.5f) * 2f;
-                    float dy = (y / (float)(S - 1) - 0.5f) * 2f;
-                    float d = Mathf.Sqrt(dx * dx + dy * dy);
-                    float v = Mathf.Clamp01(
-                        1f - Mathf.SmoothStep(0.25f, 1f, d));
-                    v = 0.25f + 0.75f * v * v;
-                    // lens smudges + faint ring scratch
-                    float dark = 0f;
-                    for (int i = 0; i < 5; i++)
-                    {
-                        float sx = dx - smudge[i, 0];
-                        float sy = dy - smudge[i, 1];
-                        float sr = smudge[i, 2];
-                        dark += smudge[i, 3] * Mathf.Exp(
-                            -(sx * sx + sy * sy)
-                            / (sr * sr));
-                    }
-                    float ring = Mathf.Exp(
-                        -Mathf.Pow((d - 0.58f) / 0.035f, 2f));
-                    dark += 0.03f * ring;
-                    v *= 1f - Mathf.Clamp(dark, 0f, 0.12f);
-                    // rim fringe: warm band just inside,
-                    // cool band at the very edge, single
-                    // digit percent so it only whispers
-                    float warm = Mathf.Exp(
-                        -Mathf.Pow((d - 0.80f) / 0.09f, 2f));
-                    float cool = Mathf.Exp(
-                        -Mathf.Pow((d - 0.95f) / 0.07f, 2f));
-                    float r = v * (1f + 0.055f * warm
-                        - 0.045f * cool);
-                    float g = v * (1f + 0.012f * warm
-                        - 0.008f * cool);
-                    float b = v * (1f - 0.06f * warm
-                        + 0.07f * cool);
-                    tex.SetPixel(x, y, new Color(
-                        Mathf.Clamp01(r),
-                        Mathf.Clamp01(g),
-                        Mathf.Clamp01(b), 1f));
-                }
-            tex.Apply();
-            return tex;
-        }
-
         // v0.1.7 post FX (code-built URP Volume, same in
         // menu and game): vignette, fine film grain, very
         // slight chromatic aberration that strengthens
@@ -8423,27 +8342,6 @@ namespace Elandrula
                 menuHeadCard.position = menuHeadCardBase;
             Debug.Log("[Elandrula] menu head card placed"
                 + " card=" + (menuHeadCard != null));
-        }
-
-        static Sprite VignetteSprite()
-        {
-            const int W = 640, H = 360;
-            var tex = new Texture2D(W, H, TextureFormat.RGBA32,
-                false);
-            for (int y = 0; y < H; y++)
-                for (int x = 0; x < W; x++)
-                {
-                    float dx = (x / (float)W - 0.5f) * 2f;
-                    float dy = (y / (float)H - 0.5f) * 2f;
-                    float d = Mathf.Sqrt(dx * dx * 0.72f
-                        + dy * dy);
-                    float a = Mathf.Clamp01((d - 0.45f) / 0.62f); // v0.6.3 deeper black rim
-                    tex.SetPixel(x, y,
-                        new Color(0f, 0f, 0f, a * a * 0.88f));
-                }
-            tex.Apply();
-            return Sprite.Create(tex, new Rect(0, 0, W, H),
-                new Vector2(0.5f, 0.5f));
         }
 
         AudioSource MakeSource(float vol, bool loop)
@@ -10181,7 +10079,6 @@ namespace Elandrula
                 typeof(RectTransform), typeof(CanvasGroup));
             pauseRoot.transform.SetParent(root, false);
             Stretch(pauseRoot.GetComponent<RectTransform>());
-            pauseGroup = pauseRoot.GetComponent<CanvasGroup>();
             // solid black fill, no game showing through
             MakePanel(pauseRoot.transform, Color.black)
                 .raycastTarget = true; // v0.6.7 no tap-through
@@ -10818,7 +10715,7 @@ namespace Elandrula
                     dripPool[i].Stop();
             // v0.6.18 audit: run counters rode across
             // menu round-trips into the next run
-            deposited = 0; carrying = false; keysHeld = 0;
+            deposited = 0; keysHeld = 0;
             // v0.6.20 audit: counters reset (v0.6.18)
             // but door/book/key state rode across menu
             // round-trips into the new run (open doors
@@ -14146,14 +14043,6 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             }
             if (Input.GetKeyDown(KeyCode.E)) OnInteract();
             if (Input.GetKeyDown(KeyCode.F)) ToggleFlash();
-        }
-
-        Vector2 ScreenToCanvas(Vector2 screen)
-        {
-            float scale = 1080f / Screen.height;
-            return new Vector2(
-                (screen.x - Screen.width / 2f) * scale,
-                (screen.y - Screen.height / 2f) * scale);
         }
 
         void MovePlayer(float dt)
