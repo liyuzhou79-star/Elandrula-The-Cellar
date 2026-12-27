@@ -880,6 +880,33 @@ namespace Elandrula
         {
             return cur != next;
         }
+        // v0.6.142 audit: the intro loop wrote
+        // SetActive / anchoredPosition /
+        // localScale / localRotation and every
+        // layer colour unconditionally each
+        // frame of its 10s run, including the
+        // settled tail where every value is
+        // constant (xun group fixed after
+        // t>=4.85 + cu full, tu group after
+        // t>=5.3 + cu full, fadeOp 0 after
+        // t>=6.7, finalOp 0 after t>=9.7,
+        // bg alpha 1 until the fade) -- canvas
+        // dirty + matrix recompute at 144Hz
+        // for a still picture, the exact
+        // v0.6.58/106 change-only family.
+        // Same exact-!= rule as the writers
+        // above; timeline/easing values are
+        // untouched.
+        static bool ColorNeedsWrite(Color cur,
+            Color next)
+        {
+            return cur != next;
+        }
+        static bool ActiveNeedsWrite(bool cur,
+            bool next)
+        {
+            return cur != next;
+        }
         // v0.6.109 audit: the flashlight sway
         // spring (42/9.5) only approaches zero
         // asymptotically, so after a head turn
@@ -1593,7 +1620,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.141";
+        const string AppVersionFallback = "0.6.142";
         static string AppVersion()
         {
             string v = Application.version;
@@ -15206,10 +15233,15 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 float fadeOp = 1f - EaseInOut(Clamp01((t - 4.90f) / 1.80f));
                 float finalOp = 1f - EaseInOut(Clamp01((t - 8.20f) / 1.50f));
                 float cu = EaseInOut(Clamp01((t - 4.90f) / 1.80f));
-                if (t < 1.10f) xunG.gameObject.SetActive(false);
-                else
+                // v0.6.142: change-only writes
+                // (see ColorNeedsWrite)
+                if (ActiveNeedsWrite(
+                        xunG.gameObject.activeSelf,
+                        t >= 1.10f))
+                    xunG.gameObject.SetActive(
+                        t >= 1.10f);
+                if (t >= 1.10f)
                 {
-                    xunG.gameObject.SetActive(true);
                     float k, angle; Vector2 pc;
                     if (t < 1.35f)
                     {
@@ -15231,36 +15263,68 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                     }
                     else { k = 1f; pc = logoX; angle = 0f; }
                     pc = new Vector2(pc.x + 92.09f * cu, pc.y - 2f * cu);
-                    xunG.anchoredPosition =
-                        new Vector2(pc.x - 960f, 540f - pc.y);
-                    xunG.localScale = new Vector3(k, k, 1f);
-                    xunG.localRotation = Quaternion.Euler(0f, 0f, angle);
+                    var xunPos = new Vector2(
+                        pc.x - 960f, 540f - pc.y);
+                    if (xunG.anchoredPosition
+                            != xunPos)
+                        xunG.anchoredPosition = xunPos;
+                    var xunScale =
+                        new Vector3(k, k, 1f);
+                    if (VecNeedsWrite(
+                            xunG.localScale, xunScale))
+                        xunG.localScale = xunScale;
+                    var xunRot = Quaternion.Euler(
+                        0f, 0f, angle);
+                    if (QuatNeedsWrite(
+                            xunG.localRotation, xunRot))
+                        xunG.localRotation = xunRot;
                 }
-                if (t < 3.70f) tuG.gameObject.SetActive(false);
-                else
+                if (ActiveNeedsWrite(
+                        tuG.gameObject.activeSelf,
+                        t >= 3.70f))
+                    tuG.gameObject.SetActive(
+                        t >= 3.70f);
+                if (t >= 3.70f)
                 {
-                    tuG.gameObject.SetActive(true);
                     float u = Clamp01((t - 3.70f) / 1.60f);
                     float dx = -840f * (1f - EaseOutQuint(u))
                         + 242.09f * cu;
                     float dy = -4f * cu;
-                    tuG.anchoredPosition = new Vector2(dx, -dy);
-                    tuG.localRotation = Quaternion.Euler(0f, 0f,
+                    var tuPos = new Vector2(dx, -dy);
+                    if (tuG.anchoredPosition != tuPos)
+                        tuG.anchoredPosition = tuPos;
+                    var tuRot = Quaternion.Euler(
+                        0f, 0f,
                         -1.6f * (1f - EaseOutCubic(u)));
+                    if (QuatNeedsWrite(
+                            tuG.localRotation, tuRot))
+                        tuG.localRotation = tuRot;
                 }
                 for (int i = 0; i < 6; i++)
                 {
                     if (imgs[i] == null) continue;
                     float a = (i == 0 || i == 2) ? finalOp : fadeOp;
-                    imgs[i].color = new Color(1f, 1f, 1f, a);
+                    var layerCol =
+                        new Color(1f, 1f, 1f, a);
+                    if (ColorNeedsWrite(
+                            imgs[i].color, layerCol))
+                        imgs[i].color = layerCol;
                 }
                 if (unityIcon != null)
-                    unityIcon.color = new Color(1f, 1f, 1f,
+                {
+                    var iconCol = new Color(
+                        1f, 1f, 1f,
                         Clamp01(t / 1.10f) * finalOp);
+                    if (ColorNeedsWrite(
+                            unityIcon.color, iconCol))
+                        unityIcon.color = iconCol;
+                }
                 float bgA = bgFadeStart < 0f ? 1f
                     : 1f - EaseInOut(Clamp01(
                         (t - bgFadeStart) / 0.30f));
-                bg.color = new Color(0f, 0f, 0f, bgA);
+                var bgCol = new Color(0f, 0f, 0f, bgA);
+                if (ColorNeedsWrite(bg.color, bgCol))
+                    bg.color = bgCol;
                 yield return null;
             }
             if (src != null) { src.Stop(); Destroy(src.gameObject); }

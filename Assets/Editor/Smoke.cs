@@ -1708,6 +1708,7 @@ namespace Elandrula.EditorTools
             bool occlusionReuseOk = false;
             bool reverbResetOk = false;
             bool doorDecayOk = false; // v0.6.141
+            bool introWriteOk = false; // v0.6.142
             try
             {
                 var gtR = typeof(Elandrula.ElandrulaGame);
@@ -1815,12 +1816,41 @@ namespace Elandrula.EditorTools
                     + " reverbResetOk="
                     + reverbResetOk
                     + " doorDecayOk=" + doorDecayOk);
+                // v0.6.142: intro writes are
+                // change-only (same value = no
+                // write, different = write)
+                var mCol = gtR.GetMethod(
+                    "ColorNeedsWrite", rbfR);
+                var mAct = gtR.GetMethod(
+                    "ActiveNeedsWrite", rbfR);
+                bool CW(Color a, Color b) =>
+                    mCol != null && (bool)mCol.Invoke(
+                        null, new object[] { a, b });
+                bool AW(bool a, bool b) =>
+                    mAct != null && (bool)mAct.Invoke(
+                        null, new object[] { a, b });
+                introWriteOk = mCol != null
+                    && mAct != null
+                    && !CW(Color.black, Color.black)
+                    && CW(Color.black,
+                        new Color(0f, 0f, 0f, 0.5f))
+                    && !CW(new Color(1f, 1f, 1f, 0f),
+                        new Color(1f, 1f, 1f, 0f))
+                    && CW(new Color(1f, 1f, 1f, 0f),
+                        new Color(1f, 1f, 1f, 0.25f))
+                    && !AW(true, true)
+                    && !AW(false, false)
+                    && AW(false, true)
+                    && AW(true, false);
+                Debug.Log("[ElandrulaSmoke] "
+                    + "introWriteOk=" + introWriteOk);
             }
             catch
             {
                 occlusionReuseOk = false;
                 reverbResetOk = false;
                 doorDecayOk = false;
+                introWriteOk = false;
             }
             // v0.6.106: slow sines ride one
             // wrapped phase (period 200pi; every
@@ -3429,6 +3459,7 @@ namespace Elandrula.EditorTools
                     && occlusionReuseOk
                     && reverbResetOk
                     && doorDecayOk
+                    && introWriteOk
                     && slowPhaseOk
                     && steadyTransformOk
                     && lockGuardOk
