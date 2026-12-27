@@ -2380,6 +2380,48 @@ namespace Elandrula.EditorTools
             {
                 stageGuardOk = false;
             }
+            // v0.6.120: invisible-state dead
+            // simulation gates (menu/intro and
+            // pause door loop, camera-off cull
+            // sweep, inactive menu scene sway)
+            bool deadSimOk = false;
+            try
+            {
+                var gtD = typeof(Elandrula.ElandrulaGame);
+                var bfD = System.Reflection.BindingFlags
+                    .NonPublic
+                    | System.Reflection.BindingFlags.Static;
+                var mDoor = gtD.GetMethod(
+                    "DoorSimLive", bfD);
+                var mCull = gtD.GetMethod(
+                    "CullSweepLive", bfD);
+                var mMenu = gtD.GetMethod(
+                    "MenuSceneLive", bfD);
+                bool B(System.Reflection.MethodInfo m,
+                        bool a, bool b) =>
+                    m != null && (bool)m.Invoke(null,
+                        new object[] { a, b });
+                deadSimOk = mDoor != null
+                    && mCull != null && mMenu != null
+                    && B(mDoor, false, false)
+                    && !B(mDoor, true, false)
+                    && !B(mDoor, false, true)
+                    && !B(mDoor, true, true)
+                    && B(mCull, true, true)
+                    && !B(mCull, true, false)
+                    && !B(mCull, false, true)
+                    && !B(mCull, false, false)
+                    && B(mMenu, true, true)
+                    && !B(mMenu, true, false)
+                    && !B(mMenu, false, true)
+                    && !B(mMenu, false, false);
+                Debug.Log("[ElandrulaSmoke] "
+                    + "deadSimOk=" + deadSimOk);
+            }
+            catch
+            {
+                deadSimOk = false;
+            }
             bool player = GameObject.Find("Player") != null;
             // v0.6.95: she is inactive in the menu
             // by design (picture menu); Find
@@ -2463,6 +2505,7 @@ namespace Elandrula.EditorTools
                     && scrollGuardOk
                     && dormantOk
                     && stageGuardOk
+                    && deadSimOk
                     && shelfCount == 0
                     ? 0 : 2);
         }

@@ -1505,7 +1505,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.119";
+        const string AppVersionFallback = "0.6.120";
         static string AppVersion()
         {
             string v = Application.version;
@@ -11392,6 +11392,46 @@ namespace Elandrula
             return stillFor > 4f ? 1f : 0f;
         }
 
+        // v0.6.120 audit: invisible-state dead
+        // simulation. The menu is a picture
+        // with the camera off (v0.6.41/58),
+        // pause is a solid panel with the
+        // camera off (v0.6.86), yet the
+        // 29-door loop ran every menu/intro
+        // frame (and the whole loop at dt=0
+        // in pause), the distance-cull sweep
+        // scanned every atmo renderer twice
+        // a second with the camera off, and
+        // menu sway wrote player/camera/head
+        // card/face-light/fog transforms for
+        // a menu scene root that has not
+        // been activated since v0.6.41. Door
+        // state resets whole in
+        // StartGameNow, the cull sweep runs
+        // on the first frame back (run start
+        // zeroes nextCullAt, unpause leaves
+        // it due), and the menu picture's
+        // own breathing scale stays live.
+        // Death/win fades keep the door loop
+        // (visible), the creak decay block
+        // sits outside the loop and is
+        // untouched.
+        static bool DoorSimLive(bool menuOrIntro,
+            bool paused)
+        {
+            return !menuOrIntro && !paused;
+        }
+        static bool CullSweepLive(bool hasCam,
+            bool camEnabled)
+        {
+            return hasCam && camEnabled;
+        }
+        static bool MenuSceneLive(bool hasRoot,
+            bool rootActive)
+        {
+            return hasRoot && rootActive;
+        }
+
         // v0.6.92 audit: closest point on the XZ
         // segment a->b to point q (pickup sweep)
         static Vector3 SegmentClosestXZ(Vector3 a,
@@ -12045,7 +12085,13 @@ namespace Elandrula
             int doorSteps = Mathf.Clamp(
                 Mathf.CeilToInt(dt / 0.033f), 1, 12);
             float doorDt = dt / doorSteps;
-            for (int di = 0; di < doors.Count; di++)
+            // v0.6.120: no door sim where nobody
+            // can see it (see DoorSimLive)
+            int doorCount = DoorSimLive(
+                state == State.Menu
+                    || state == State.Intro,
+                paused) ? doors.Count : 0;
+            for (int di = 0; di < doorCount; di++)
             {
                 var d = doors[di];
                 // v0.6.76: exit stays shut until
@@ -12836,7 +12882,9 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             // v0.1.7 atmosphere distance culling (26m:
             // beyond flashlight range + fog, invisible)
             if (Time.time >= nextCullAt
-                && playerT != null) // v0.6.119
+                && playerT != null // v0.6.119
+                && CullSweepLive(cam != null,
+                    cam != null && cam.enabled))
             {
                 nextCullAt = Time.time + 0.5f;
                 Vector3 pp = playerT.position;
@@ -13591,11 +13639,18 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 }
                 // v0.6.119: menu sway needs the
                 // player stage outputs
-                if (playerT != null)
+                // v0.6.120: and a live menu scene;
+                // the picture menu never activates
+                // it, so these writes were dead
+                bool menuSceneLive = MenuSceneLive(
+                    menuSceneRoot != null,
+                    menuSceneRoot != null
+                        && menuSceneRoot.activeSelf);
+                if (menuSceneLive && playerT != null)
                     playerT.position = new Vector3(
                         Mathf.Sin(sp * 0.23f) * 0.05f,
                         0f, 74.2f);
-                if (camT != null)
+                if (menuSceneLive && camT != null)
                     camT.localRotation =
                         Quaternion.Euler(
                             2.5f + Mathf.Sin(
@@ -13605,7 +13660,8 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 // v0.2.5 her head: ~6s breath bob (3cm)
                 // and a rare small tilt-and-hold instead
                 // of constant sway; stillness presses more
-                if (menuHeadCard != null)
+                if (menuSceneLive
+                    && menuHeadCard != null)
                 {
                     // v0.6.6 gen-1 menu sway, gentler:
                     // continuous slight forward/back
@@ -13642,7 +13698,8 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 // very slow sideways drift + alpha
                 // breathing, menu/intro only (this
                 // block never runs in game)
-                if (menuFogRends != null)
+                if (menuSceneLive
+                    && menuFogRends != null)
                     for (int i = 0;
                         i < menuFogRends.Length; i++)
                     {
