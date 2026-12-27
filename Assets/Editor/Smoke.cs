@@ -904,10 +904,10 @@ namespace Elandrula.EditorTools
             catch { adoptOk = false; }
             // v0.6.90: latch re-arms at the
             // fire line (small re-open still
-            // latches on close); puddle flags
-            // OR-accumulate so a wet-but-not-
-            // stepped puddle cannot hide the
-            // one underfoot later in the list
+            // latches on close). v0.6.136:
+            // PuddleStepFlags removed with the
+            // retired puddle chain; assert it
+            // stays gone.
             bool latchStepOk = false;
             try
             {
@@ -922,17 +922,9 @@ namespace Elandrula.EditorTools
                     "PuddleStepFlags", rbfC);
                 bool L(float a) => (bool)mL.Invoke(
                     null, new object[] { a });
-                int P(float d, float r) =>
-                    (int)mP.Invoke(null,
-                        new object[] { d, r });
-                latchStepOk = mL != null && mP != null
+                latchStepOk = mL != null && mP == null
                     && !L(0f) && !L(0.059f)
-                    && L(0.06f) && L(0.2f) && L(1.75f)
-                    && P(4f, 0.5f) == 0
-                    && P(1f, 0.5f) == 1
-                    && P(0.1f, 0.5f) == 3
-                    && (P(1f, 0.5f) | P(0.1f, 0.5f))
-                        == 3;
+                    && L(0.06f) && L(0.2f) && L(1.75f);
                 Debug.Log("[ElandrulaSmoke] "
                     + "latchStepOk=" + latchStepOk);
             }
@@ -3150,6 +3142,35 @@ namespace Elandrula.EditorTools
             {
                 silentOneShotOk = false;
             }
+            // v0.6.136: retired puddle chain
+            // fields must stay gone from the
+            // production type.
+            bool puddleDeadOk = false;
+            try
+            {
+                var gtP = typeof(
+                    Elandrula.ElandrulaGame);
+                var bfP = System.Reflection
+                    .BindingFlags.NonPublic
+                    | System.Reflection.BindingFlags
+                        .Instance
+                    | System.Reflection.BindingFlags
+                        .Static;
+                puddleDeadOk =
+                    gtP.GetField("puddles", bfP)
+                        == null
+                    && gtP.GetField("puddleRadii",
+                        bfP) == null
+                    && gtP.GetField("pipeDripPts",
+                        bfP) == null;
+                Debug.Log("[ElandrulaSmoke] "
+                    + "puddleDeadOk="
+                    + puddleDeadOk);
+            }
+            catch
+            {
+                puddleDeadOk = false;
+            }
             bool player = GameObject.Find("Player") != null;
             // v0.6.95: she is inactive in the menu
             // by design (picture menu); Find
@@ -3249,6 +3270,7 @@ namespace Elandrula.EditorTools
                     && deadFieldOk
                     && musicGateOk
                     && silentOneShotOk
+                    && puddleDeadOk
                     && shelfCount == 0
                     ? 0 : 2);
         }

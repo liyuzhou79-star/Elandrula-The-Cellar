@@ -642,21 +642,11 @@ namespace Elandrula
         {
             return angle >= 0.06f;
         }
-        // v0.6.90 audit: the footstep puddle
-        // scan broke on the first puddle within
-        // 1.2m (wet), so a puddle actually
-        // underfoot later in the list was never
-        // seen -- wet step, no splash/ripple.
-        // Per-puddle flags, OR-accumulated;
-        // the scan only stops once both are set.
-        static int PuddleStepFlags(float distSq,
-            float radius)
-        {
-            int f = 0;
-            if (distSq < 1.44f) f |= 1;
-            if (distSq < radius * radius) f |= 2;
-            return f;
-        }
+        // v0.6.136 audit: PuddleStepFlags
+        // removed with the retired puddle
+        // chain (puddles gone since v0.6.3;
+        // the scan only ever walked an
+        // empty list).
         // v0.6.91 audit: menu word hotspots ride
         // the FitInParent menu picture (v0.6.45)
         // but kept a fixed canvas-unit size, so
@@ -1582,7 +1572,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.135";
+        const string AppVersionFallback = "0.6.136";
         static string AppVersion()
         {
             string v = Application.version;
@@ -1897,15 +1887,10 @@ namespace Elandrula
         }
         // v0.1.6 atmosphere layer
         readonly List<float[]> wallSegs = new List<float[]>();
-        readonly List<Vector3> puddles = new List<Vector3>();
-        // v0.3.4 living puddles: true radii for step-in
-        // tests, pipe drip points over puddles, pooled
-        // expanding ripple rings (cap 24, no per-frame
-        // allocation)
-        readonly List<float> puddleRadii =
-            new List<float>();
-        readonly List<Vector3> pipeDripPts =
-            new List<Vector3>();
+        // v0.6.136 audit: puddles/puddleRadii/
+        // pipeDripPts removed with the retired
+        // puddle chain (never filled since
+        // v0.6.3).
         // v0.6.127 audit: ripple pool fields
         // removed with the retired chain.
         ParticleSystem dust;
@@ -4080,7 +4065,7 @@ namespace Elandrula
         }
 
         // v0.1.6 atmosphere: damp stain decals on real wall
-        // segments, glossy puddles, ceiling beams, dust in
+        // segments, ceiling beams, dust in
         // the flashlight beam. Scene only, no furniture.
         // Stains: ambientCG Leaking001/003/006/008 CC0
         // (https://ambientcg.com/a/Leaking006 etc).
@@ -4245,56 +4230,10 @@ namespace Elandrula
                     }
                 }
             }
-            // v0.6.3 puddles removed entirely (user:
-            // no puddle mechanic, no ripples/splash)
-            if (false) { // --- puddles (removed) ---
-            var puddleMat = new Material(Shader.Find(
-                "Universal Render Pipeline/Lit"));
-            puddleMat.color = new Color(0.012f, 0.02f, 0.03f);
-            puddleMat.SetFloat("_Smoothness", 0.96f);
-            puddleMat.SetFloat("_Metallic", 0.15f);
-            for (int i = 0; i < Rooms.Length; i++)
-            {
-                var r = Rooms[i];
-                float w = r[2] - r[0], dpt = r[3] - r[1];
-                bool corridor = i < RoomStart;
-                if (corridor && Mathf.Max(w, dpt) < 5f)
-                    continue;
-                if (!corridor && rng.NextDouble() < 0.65)
-                    continue;
-                int n = corridor
-                    ? Mathf.Max(1, (int)(Mathf.Max(w, dpt)
-                        / 12f)) : 1;
-                for (int k = 0; k < n; k++)
-                {
-                    float px = r[0] + w * (0.3f
-                        + 0.4f * (float)rng.NextDouble());
-                    float pz = r[1] + dpt * (0.3f
-                        + 0.4f * (float)rng.NextDouble());
-                    var pud = GameObject.CreatePrimitive(
-                        PrimitiveType.Cylinder);
-                    pud.name = "Puddle";
-                    pud.transform.SetParent(transform, false);
-                    pud.transform.position =
-                        new Vector3(px, 0.012f, pz);
-                    float pudSx = 0.9f
-                        + (float)rng.NextDouble() * 1.1f;
-                    float pudSz = 0.7f
-                        + (float)rng.NextDouble() * 0.8f;
-                    pud.transform.localScale = new Vector3(
-                        pudSx, 0.012f, pudSz);
-                    var pr2 = pud.GetComponent<Renderer>();
-                    pr2.sharedMaterial = puddleMat;
-                    pr2.shadowCastingMode =
-                        ShadowCastingMode.Off;
-                    atmoRends.Add(pr2);
-                    Destroy(pud.GetComponent<Collider>());
-                    puddles.Add(new Vector3(px, 0f, pz));
-                    puddleRadii.Add(
-                        Mathf.Min(pudSx, pudSz) * 0.5f);
-                }
-            }
-            } // end removed puddles
+            // v0.6.136 audit: the if(false)
+            // puddle build block (dead since
+            // v0.6.3) removed; its rng draws
+            // were never consumed.
             yield return null; // v0.6.5 slice
             // --- ceiling beams over corridors and rooms ---
             var beamMat = ResMat("Plank", 3f);
@@ -5109,18 +5048,14 @@ namespace Elandrula
                         float pz = r[1] + dpt * (0.25f
                             + 0.5f
                             * (float)rng.NextDouble());
-                        // often sit over a puddle below:
-                        // the drip has a visible source
-                        if (rng.NextDouble() < 0.45)
-                            foreach (var pd in puddles)
-                                if (pd.x > r[0]
-                                    && pd.x < r[2]
-                                    && pd.z > r[1]
-                                    && pd.z < r[3])
-                                {
-                                    px = pd.x; pz = pd.z;
-                                    break;
-                                }
+                        // v0.6.136 audit: this draw
+                        // used to gate a foreach over
+                        // the (always empty) puddle
+                        // list; keep the draw itself
+                        // so the rng sequence and
+                        // every later placement stay
+                        // value-identical.
+                        rng.NextDouble();
                         var quad = GameObject
                             .CreatePrimitive(
                                 PrimitiveType.Quad);
@@ -6068,7 +6003,7 @@ namespace Elandrula
                 atmoOn[i] = true;
             }
             Debug.Log("[Elandrula] atmosphere stains="
-                + stainCount + " puddles=" + puddles.Count
+                + stainCount
                 + " beams=" + beamCount
                 + " pipes=" + pipeCount
                 + " cracks=" + crackCount
@@ -12751,7 +12686,7 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                     dt * 0.18f);
             }
             // v0.1.8 positioned drips (3D, pooled): fall
-            // near puddles/corridor walls, direction and
+            // near corridor walls, direction and
             // distance do the work
             if (!OnlyDoorFlashAudio
                 && (state == State.Playing
@@ -12775,63 +12710,24 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 int dripIdx = PickPool(dripPool,
                     ref dripPoolIdx); // v0.6.57
                 var ds = dripPool[dripIdx];
-                Vector3 rippleAt = Vector3.zero;
-                bool rippleOn = false;
+                // v0.6.136 audit: pipe/puddle
+                // drip branches removed (lists
+                // never filled; their RVal()
+                // draws were short-circuited by
+                // Count>0, so removal shifts
+                // nothing). Menu placement
+                // values kept as they were.
                 if (state == State.Menu)
                 {
-                    // menu corridor puddles ripple too
-                    // (the three glossy discs at z
-                    // 75.6 / 78.3 / 81.2); v0.3.8 the
-                    // drip source sits over the same
-                    // puddle so sound and ripple agree
                     float mz = RVal() < 0.34f ? 75.6f
                         : RVal() < 0.5f ? 78.3f : 81.2f;
-                    rippleAt = new Vector3(
-                        mz < 77f ? -0.7f
-                            : mz < 80f ? 0.55f : -0.35f,
-                        0f, mz);
-                    ds.transform.position = rippleAt
+                    ds.transform.position =
+                        new Vector3(
+                            mz < 77f ? -0.7f
+                                : mz < 80f ? 0.55f
+                                : -0.35f,
+                            0f, mz)
                         + new Vector3(0f, 2.2f, 0f);
-                    rippleOn = true;
-                }
-                else if (pipeDripPts.Count > 0
-                    && RVal() < 0.35f)
-                {
-                    // v0.3.4 drip from a pipe: land in
-                    // the nearest puddle under it when
-                    // one is close, else on the floor
-                    // directly below the pipe
-                    var pp = pipeDripPts[runRng.Next(
-                        pipeDripPts.Count)];
-                    ds.transform.position = pp;
-                    float bestD = 9f;
-                    for (int pi = 0; pi < puddles.Count;
-                        pi++)
-                    {
-                        float dx = puddles[pi].x - pp.x;
-                        float dz = puddles[pi].z - pp.z;
-                        float dd = dx * dx + dz * dz;
-                        if (dd < bestD)
-                        {
-                            bestD = dd;
-                            rippleAt = puddles[pi];
-                            rippleOn = true;
-                        }
-                    }
-                    if (rippleOn)
-                        ds.transform.position =
-                            rippleAt
-                            + new Vector3(0f, 2.38f, 0f);
-                }
-                else if (puddles.Count > 0
-                    && RVal() < 0.75f)
-                {
-                    var pd = puddles[runRng.Next(
-                        puddles.Count)];
-                    ds.transform.position = pd
-                        + new Vector3(0f, 2.3f, 0f);
-                    rippleAt = pd;
-                    rippleOn = true;
                 }
                 else
                 {
@@ -13707,63 +13603,37 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                     var clip = stepClips[idx];
                     if (clip != null) // v0.6.44 footsteps on
                     {
-                        // stone floor; near a puddle the
-                        // step turns dull and heavy
-                        bool wet = false, steppedIn = false;
-                        int puddleFlags = 0;
-                        for (int pi = 0;
-                            pi < puddles.Count; pi++)
-                        {
-                            float dx = puddles[pi].x
-                                - playerT.position.x;
-                            float dz = puddles[pi].z
-                                - playerT.position.z;
-                            float dd = dx * dx + dz * dz;
-                            float pr = pi
-                                < puddleRadii.Count
-                                ? puddleRadii[pi] : 0.5f;
-                            // v0.6.90: no break on
-                            // wet alone (see
-                            // PuddleStepFlags)
-                            puddleFlags |=
-                                PuddleStepFlags(dd, pr);
-                            if (puddleFlags == 3) break;
-                        }
-                        wet = (puddleFlags & 1) != 0;
-                        steppedIn = (puddleFlags & 2) != 0;
-                        // v0.2.3 surfaces: drain grate
-                        // rings metallic, wooden door
-                        // threshold thuds woody, puddle
-                        // stays dull/heavy (v0.1.6)
+                        // v0.6.136 audit: puddle scan
+                        // removed (empty list since
+                        // v0.6.3; wet/steppedIn were
+                        // constant false). Stone
+                        // floor step, threshold
+                        // check below as before.
+                        // v0.2.3 surfaces: wooden door
+                        // threshold thuds woody
+                        // (v0.1.6)
                         bool thresh = false;
-                        if (!wet)
+                        foreach (var dr in doors)
                         {
-                            foreach (var dr in doors)
-                            {
-                                float dx = dr.pos.x
-                                    - playerT.position.x;
-                                float dz = dr.pos.z
-                                    - playerT.position.z;
-                                if (dx * dx + dz * dz
-                                    < 0.64f)
-                                { thresh = true; break; }
-                            }
+                            float dx = dr.pos.x
+                                - playerT.position.x;
+                            float dz = dr.pos.z
+                                - playerT.position.z;
+                            if (dx * dx + dz * dz
+                                < 0.64f)
+                            { thresh = true; break; }
                         }
                         if (stepLP != null)
-                            stepLP.cutoffFrequency = wet
-                                ? 900f : thresh ? 1100f
-                                : 16000f;
-                        stepSrc.pitch = wet
+                            stepLP.cutoffFrequency = thresh
+                                ? 1100f : 16000f;
+                        stepSrc.pitch = thresh
                             ? UnityEngine.Random.Range(
-                                0.68f, 0.78f)
-                            : thresh
-                                ? UnityEngine.Random.Range(
-                                    0.62f, 0.72f)
-                                : UnityEngine.Random.Range(
-                                    0.9f, 1.08f);
+                                0.62f, 0.72f)
+                            : UnityEngine.Random.Range(
+                                0.9f, 1.08f);
                         float stepVol = (sprint ? 0.55f
-                            : 0.42f) * (wet ? 1.25f
-                                : thresh ? 1.1f : 1f);
+                            : 0.42f)
+                            * (thresh ? 1.1f : 1f);
                         if (SilentOneShotAllowed(
                                 sfxVol))
                             stepSrc.PlayOneShot(
@@ -13777,29 +13647,10 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                             playerT.position,
                             stepVol * 0.5f,
                             stepSrc.pitch);
-                        // v0.3.4 stepped right into a
-                        // puddle: bigger ripple underfoot
-                        // + splash layered on the wet step
-                        if (steppedIn)
-                        {
-                            if (DormantOneShotAllowed(
-                                    OnlyDoorFlashAudio)
-                                && dripOneClip != null
-                                && bodySrc != null)
-                            {
-                                bodySrc.pitch =
-                                    UnityEngine.Random
-                                        .Range(0.45f, 0.6f);
-                                bodySrc.PlayOneShot(
-                                    dripOneClip,
-                                    sprint ? 0.5f : 0.34f);
-                            }
-                        }
                         // v0.3.2 cloth rustle synced to
                         // the step, alternating pitch by
                         // foot, far under the step itself
-                        if (!steppedIn
-                            && DormantOneShotAllowed(
+                        if (DormantOneShotAllowed(
                                 OnlyDoorFlashAudio)
                             && bodySrc != null
                             && creakWoodClip != null)
