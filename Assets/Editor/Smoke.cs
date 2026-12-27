@@ -2291,6 +2291,53 @@ namespace Elandrula.EditorTools
             {
                 scrollGuardOk = false;
             }
+            // v0.6.118: dormant-layer verdict --
+            // musicDepth / stillK inputs are
+            // only computed when the dormant
+            // layers are live; depth/stillness
+            // targets keep their exact values
+            bool dormantOk = false;
+            try
+            {
+                var gtN = typeof(Elandrula.ElandrulaGame);
+                var bfN = System.Reflection.BindingFlags
+                    .NonPublic
+                    | System.Reflection.BindingFlags.Static;
+                var mLive = gtN.GetMethod(
+                    "DormantLayersLive", bfN);
+                var mDepth = gtN.GetMethod(
+                    "MusicDepthTarget", bfN);
+                var mStill = gtN.GetMethod(
+                    "StillnessTargetK", bfN);
+                bool L(bool o) => mLive != null
+                    && (bool)mLive.Invoke(null,
+                        new object[] { o });
+                float Dp(float d, bool n) =>
+                    mDepth == null ? -1f
+                    : (float)mDepth.Invoke(null,
+                        new object[] { d, n });
+                float St(float f) => mStill == null
+                    ? -1f : (float)mStill.Invoke(
+                        null, new object[] { f });
+                dormantOk = mLive != null
+                    && mDepth != null && mStill != null
+                    && !L(true) && L(false)
+                    && Dp(10f, false) == 0f
+                    && Dp(65f, false) == 1f
+                    && System.Math.Abs(
+                        Dp(37.5f, false) - 0.5f) < 0.001f
+                    && System.Math.Abs(
+                        Dp(37.5f, true) - 0.75f) < 0.001f
+                    && Dp(65f, true) == 1f
+                    && St(4f) == 0f && St(4.1f) == 1f
+                    && St(0f) == 0f;
+                Debug.Log("[ElandrulaSmoke] "
+                    + "dormantOk=" + dormantOk);
+            }
+            catch
+            {
+                dormantOk = false;
+            }
             bool player = GameObject.Find("Player") != null;
             // v0.6.95: she is inactive in the menu
             // by design (picture menu); Find
@@ -2372,6 +2419,7 @@ namespace Elandrula.EditorTools
                     && doorSettledOk
                     && stepAudioOk
                     && scrollGuardOk
+                    && dormantOk
                     && shelfCount == 0
                     ? 0 : 2);
         }

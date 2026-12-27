@@ -1505,7 +1505,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.117";
+        const string AppVersionFallback = "0.6.118";
         static string AppVersion()
         {
             string v = Application.version;
@@ -11286,6 +11286,41 @@ namespace Elandrula
             return clipCount > 0 && hasSource;
         }
 
+        // v0.6.118 audit: OnlyDoorFlashAudio is
+        // const true (v0.6.3: only door +
+        // flashlight sounds stay, the rest
+        // dormant), yet two dormant-layer
+        // inputs were still computed every
+        // frame -- musicDepth (spawn-distance
+        // sqrt + a 29-door scan for a locked
+        // door within 6m, smoothed) whose only
+        // consumer is the gated low music
+        // layer, and stillFor/stillK whose
+        // only consumers are the gated drip
+        // and ambience/drip loops. Gate both
+        // computations on the layers being
+        // live; flipping the const to re-add
+        // sounds by taste restores the exact
+        // old values (targets extracted
+        // unchanged below).
+        static bool DormantLayersLive(
+            bool onlyDoorFlash)
+        {
+            return !onlyDoorFlash;
+        }
+        static float MusicDepthTarget(
+            float distSpawn, bool nearLocked)
+        {
+            float t = Mathf.Clamp01(
+                (distSpawn - 10f) / 55f);
+            return nearLocked
+                ? Mathf.Clamp01(t + 0.25f) : t;
+        }
+        static float StillnessTargetK(float stillFor)
+        {
+            return stillFor > 4f ? 1f : 0f;
+        }
+
         // v0.6.92 audit: closest point on the XZ
         // segment a->b to point q (pickup sweep)
         static Vector3 SegmentClosestXZ(Vector3 a,
@@ -12997,16 +13032,22 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             // v0.3.2 stillness: standing still a few
             // seconds lets the ambience come forward
             // (drips clearer); moving fades it back
-            if (state == State.Playing && !paused
-                && movePlanar <= 0.4f)
-                stillFor = Mathf.Min(10f,
-                    stillFor + dt); // v0.6.55 cap
-            // v0.5.0 audit: pausing reset the
-            // stillness timer while stillK stayed
-            // up, so ambience dipped after unpause
-            else if (!paused) stillFor = 0f;
-            stillK = Mathf.MoveTowards(stillK,
-                stillFor > 4f ? 1f : 0f, dt * 0.18f);
+            // v0.6.118: consumers are dormant
+            // layers only (see DormantLayersLive)
+            if (DormantLayersLive(OnlyDoorFlashAudio))
+            {
+                if (state == State.Playing && !paused
+                    && movePlanar <= 0.4f)
+                    stillFor = Mathf.Min(10f,
+                        stillFor + dt); // v0.6.55 cap
+                // v0.5.0 audit: pausing reset the
+                // stillness timer while stillK stayed
+                // up, so ambience dipped after unpause
+                else if (!paused) stillFor = 0f;
+                stillK = Mathf.MoveTowards(stillK,
+                    StillnessTargetK(stillFor),
+                    dt * 0.18f);
+            }
             // v0.1.8 positioned drips (3D, pooled): fall
             // near puddles/corridor walls, direction and
             // distance do the work
@@ -13351,29 +13392,37 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             // v0.2.8 exploration depth: distance from
             // spawn (0,-25), plus a step near locked
             // doors; smoothed slow so layers breathe
-            float depthT = 0f;
-            if (state == State.Playing && playerT != null)
+            // v0.6.118: only consumer is the
+            // dormant low layer (see
+            // DormantLayersLive); skip the
+            // sqrt + 29-door scan while dormant
+            if (DormantLayersLive(OnlyDoorFlashAudio))
             {
-                float dx = playerT.position.x;
-                float dz = playerT.position.z + 25f;
-                float distSpawn = Mathf.Sqrt(
-                    dx * dx + dz * dz);
-                depthT = Mathf.Clamp01(
-                    (distSpawn - 10f) / 55f);
-                for (int i = 0; i < doors.Count; i++)
+                float depthT = 0f;
+                if (state == State.Playing
+                    && playerT != null)
                 {
-                    if (!doors[i].locked) continue;
-                    float lx = doors[i].pos.x
-                        - playerT.position.x;
-                    float lz = doors[i].pos.z
-                        - playerT.position.z;
-                    if (lx * lx + lz * lz < 36f)
-                    { depthT = Mathf.Clamp01(
-                        depthT + 0.25f); break; }
+                    float dx = playerT.position.x;
+                    float dz = playerT.position.z + 25f;
+                    float distSpawn = Mathf.Sqrt(
+                        dx * dx + dz * dz);
+                    bool nearLocked = false;
+                    for (int i = 0; i < doors.Count; i++)
+                    {
+                        if (!doors[i].locked) continue;
+                        float lx = doors[i].pos.x
+                            - playerT.position.x;
+                        float lz = doors[i].pos.z
+                            - playerT.position.z;
+                        if (lx * lx + lz * lz < 36f)
+                        { nearLocked = true; break; }
+                    }
+                    depthT = MusicDepthTarget(
+                        distSpawn, nearLocked);
                 }
+                musicDepth = Mathf.MoveTowards(
+                    musicDepth, depthT, udt * 0.06f);
             }
-            musicDepth = Mathf.MoveTowards(musicDepth,
-                depthT, udt * 0.06f);
             bool musicGap = Time.time < musicGapUntil;
             // v0.6.103: change-only loop writes
             // (see LoopLevelNext); targets and
