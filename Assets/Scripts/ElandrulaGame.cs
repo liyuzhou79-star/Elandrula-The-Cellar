@@ -1382,7 +1382,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.114";
+        const string AppVersionFallback = "0.6.115";
         static string AppVersion()
         {
             string v = Application.version;
@@ -11124,6 +11124,24 @@ namespace Elandrula
             return score < bestScore;
         }
 
+        // v0.6.115 audit: a door snapped onto
+        // its target with no velocity and no
+        // knob turn integrates to itself --
+        // SmoothDamp returns the target and
+        // the anti-clip check never fires --
+        // yet all 29 doors paid the substep
+        // loop every frame at 144Hz. Settled
+        // doors skip the loop; a turning knob
+        // still runs it (the substeps are
+        // what decrement knobTurn).
+        static bool DoorIntegrationSettled(
+            float angle, float target,
+            float vel, float knobTurn)
+        {
+            return angle == target && vel == 0f
+                && knobTurn <= 0f;
+        }
+
         // v0.6.92 audit: closest point on the XZ
         // segment a->b to point q (pickup sweep)
         static Vector3 SegmentClosestXZ(Vector3 a,
@@ -11752,6 +11770,20 @@ namespace Elandrula
             // knob turns first, then the panel follows
             float creakVel = 0f, creakPitch = 1f;
             Door creakDoor = null; // v0.5.3
+            // v0.6.26 audit: at the 0.333s dt cap
+            // SmoothDamp (maxSpeed 3.4) jumps the
+            // panel up to 1.13 rad in one frame and
+            // the anti-clip check only saw the
+            // endpoint, already past the player, so
+            // the panel swung through them on a
+            // hitch. Substep the swing to <=0.033s
+            // and anti-clip every substep; normal
+            // frame rates are a single step.
+            // v0.6.115: steps depend only on dt,
+            // computed once, not per door.
+            int doorSteps = Mathf.Clamp(
+                Mathf.CeilToInt(dt / 0.033f), 1, 12);
+            float doorDt = dt / doorSteps;
             for (int di = 0; di < doors.Count; di++)
             {
                 var d = doors[di];
@@ -11761,19 +11793,13 @@ namespace Elandrula
                 if (d.exit && deposited < BooksTotal)
                     d.target = 0f;
                 float prevAngle = d.angle;
-                // v0.6.26 audit: at the 0.333s dt cap
-                // SmoothDamp (maxSpeed 3.4) jumps the
-                // panel up to 1.13 rad in one frame and
-                // the anti-clip check only saw the
-                // endpoint, already past the player, so
-                // the panel swung through them on a
-                // hitch. Substep the swing to <=0.033s
-                // and anti-clip every substep; normal
-                // frame rates are a single step.
-                int doorSteps = Mathf.Clamp(
-                    Mathf.CeilToInt(dt / 0.033f), 1, 12);
-                float doorDt = dt / doorSteps;
-                for (int ds = 0; ds < doorSteps; ds++)
+                // v0.6.115: settled doors skip the
+                // integration substeps entirely
+                // (see DoorIntegrationSettled)
+                int stepsHere = DoorIntegrationSettled(
+                    d.angle, d.target, d.vel,
+                    d.knobTurn) ? 0 : doorSteps;
+                for (int ds = 0; ds < stepsHere; ds++)
                 {
                     // v0.2.6 knob first: panel holds
                     // while the knob turns (~0.12s),
@@ -12513,14 +12539,11 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             if (postWhite != null && postColor != null
                 && !paused && !lbActive)
             {
-                float tTemp = 0f, tTint = 0f, tSat = 0f; // v0.6.5
-                if (state == State.Playing)
-                {
-                    int reg = RegionAt(playerT.position.x,
-                        playerT.position.z);
-                    // v0.6.5 gen-1: no regional tone
-                    tTemp = 0f; tTint = 0f; tSat = 0f;
-                }
+                // v0.6.5 gen-1: no regional tone;
+                // v0.6.115: targets are always 0,
+                // the per-frame RegionAt call fed
+                // a variable nothing read
+                float tTemp = 0f, tTint = 0f, tSat = 0f;
                 regionTemp = Mathf.MoveTowards(regionTemp,
                     tTemp, dt * 3f);
                 regionTint = Mathf.MoveTowards(regionTint,

@@ -2186,6 +2186,39 @@ namespace Elandrula.EditorTools
             {
                 introMusicOk = false;
             }
+            // v0.6.115: settled-door verdict --
+            // snapped on target with no
+            // velocity and no knob turn skips
+            // integration; off-target, moving
+            // or knob-turning doors still run
+            bool doorSettledOk = false;
+            try
+            {
+                var gtD = typeof(Elandrula.ElandrulaGame);
+                var mSet = gtD.GetMethod(
+                    "DoorIntegrationSettled",
+                    System.Reflection.BindingFlags
+                        .NonPublic
+                    | System.Reflection.BindingFlags
+                        .Static);
+                bool S(float a, float t, float v,
+                    float k) =>
+                    mSet != null && (bool)mSet.Invoke(
+                        null, new object[]
+                            { a, t, v, k });
+                doorSettledOk = mSet != null
+                    && S(0f, 0f, 0f, 0f)
+                    && S(1.78f, 1.78f, 0f, -0.1f)
+                    && !S(0f, 1.78f, 0f, 0f)
+                    && !S(1.78f, 1.78f, 0.2f, 0f)
+                    && !S(0f, 0f, 0f, 0.2f);
+                Debug.Log("[ElandrulaSmoke] "
+                    + "doorSettledOk=" + doorSettledOk);
+            }
+            catch
+            {
+                doorSettledOk = false;
+            }
             bool player = GameObject.Find("Player") != null;
             // v0.6.95: she is inactive in the menu
             // by design (picture menu); Find
@@ -2264,6 +2297,7 @@ namespace Elandrula.EditorTools
                     && promptScanOk
                     && awaySpeedOk
                     && introMusicOk
+                    && doorSettledOk
                     && shelfCount == 0
                     ? 0 : 2);
         }
