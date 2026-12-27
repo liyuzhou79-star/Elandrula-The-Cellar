@@ -902,6 +902,25 @@ namespace Elandrula
         {
             return cur != next;
         }
+        // v0.6.144 audit: the post-escape vein
+        // fade rewrote all 8 vein image colours
+        // every frame unconditionally. While
+        // fading the alpha changes per frame
+        // and the write is needed, but pausing
+        // right after an escape froze dt at 0
+        // and veinFadeK with it, so the same
+        // colour was rewritten at 144Hz for
+        // the whole pause behind the opaque
+        // panel (camera off) -- the one pause
+        // surface that missed the v0.6.94/142
+        // change-only rule. Colour factored
+        // out value-identical; the writer now
+        // compares against the live colour.
+        static Color VeinFadeColor(float k)
+        {
+            return new Color(0.72f, 0.03f, 0.03f,
+                0.92f * Mathf.Max(0f, k));
+        }
         static bool ActiveNeedsWrite(bool cur,
             bool next)
         {
@@ -1620,7 +1639,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.143";
+        const string AppVersionFallback = "0.6.144";
         static string AppVersion()
         {
             string v = Application.version;
@@ -12462,12 +12481,18 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 // v0.6.116: veinImgs may be null
                 // if its build stage failed
                 if (veinImgs != null)
-                foreach (var img in veinImgs)
-                    if (img != null)
-                        img.color = new Color(0.72f,
-                            0.03f, 0.03f,
-                            0.92f * Mathf.Max(0f,
-                                veinFadeK));
+                {
+                    // v0.6.144: change-only (see
+                    // VeinFadeColor); paused dt=0
+                    // writes once, then never
+                    Color veinCol =
+                        VeinFadeColor(veinFadeK);
+                    foreach (var img in veinImgs)
+                        if (img != null
+                            && ColorNeedsWrite(
+                                img.color, veinCol))
+                            img.color = veinCol;
+                }
                 if (veinFadeK <= 0f)
                     veinRoot.SetActive(false);
             }

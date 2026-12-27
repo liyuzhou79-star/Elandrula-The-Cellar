@@ -1710,6 +1710,7 @@ namespace Elandrula.EditorTools
             bool doorDecayOk = false; // v0.6.141
             bool introWriteOk = false; // v0.6.142
             bool spaceCacheOk = false; // v0.6.143
+            bool veinWriteOk = false; // v0.6.144
             try
             {
                 var gtR = typeof(Elandrula.ElandrulaGame);
@@ -1862,6 +1863,33 @@ namespace Elandrula.EditorTools
                     && Hit(true, 0f, 0f, 0f, 0f);
                 Debug.Log("[ElandrulaSmoke] "
                     + "spaceCacheOk=" + spaceCacheOk);
+                // v0.6.144: vein fade colour table
+                // + same colour never rewrites
+                // (paused dt=0), changed alpha does
+                var mVein = gtR.GetMethod(
+                    "VeinFadeColor", rbfR);
+                Color VC(float k) => mVein != null
+                    ? (Color)mVein.Invoke(null,
+                        new object[] { k })
+                    : Color.magenta;
+                veinWriteOk = mVein != null
+                    && mCol != null
+                    && Mathf.Abs(VC(1f).a - 0.92f)
+                        < 0.0001f
+                    && VC(0f).a == 0f
+                    && VC(-0.5f).a == 0f
+                    && Mathf.Abs(VC(0.5f).a - 0.46f)
+                        < 0.0001f
+                    && Mathf.Abs(VC(1f).r - 0.72f)
+                        < 0.0001f
+                    && Mathf.Abs(VC(1f).g - 0.03f)
+                        < 0.0001f
+                    && Mathf.Abs(VC(1f).b - 0.03f)
+                        < 0.0001f
+                    && !CW(VC(0.5f), VC(0.5f))
+                    && CW(VC(0.5f), VC(0.4f));
+                Debug.Log("[ElandrulaSmoke] "
+                    + "veinWriteOk=" + veinWriteOk);
             }
             catch
             {
@@ -1870,6 +1898,7 @@ namespace Elandrula.EditorTools
                 doorDecayOk = false;
                 introWriteOk = false;
                 spaceCacheOk = false;
+                veinWriteOk = false;
             }
             // v0.6.106: slow sines ride one
             // wrapped phase (period 200pi; every
@@ -3480,6 +3509,7 @@ namespace Elandrula.EditorTools
                     && doorDecayOk
                     && introWriteOk
                     && spaceCacheOk
+                    && veinWriteOk
                     && slowPhaseOk
                     && steadyTransformOk
                     && lockGuardOk
