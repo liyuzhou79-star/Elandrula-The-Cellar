@@ -2650,6 +2650,67 @@ namespace Elandrula.EditorTools
             {
                 dormantCallOk = false;
             }
+            // v0.6.126: dormant clips (drip /
+            // ambience loops, pipe flow, drip
+            // one-shot, rumble, wood creak)
+            // must not be loaded while the
+            // gate keeps every consumer off;
+            // live clips stay loaded.
+            bool dormantClipOk = false;
+            try
+            {
+                var gtL = typeof(
+                    Elandrula.ElandrulaGame);
+                var mLoad = gtL.GetMethod(
+                    "DormantClipShouldLoad",
+                    System.Reflection.BindingFlags
+                        .NonPublic
+                    | System.Reflection.BindingFlags
+                        .Static);
+                bool L(bool o) => mLoad != null
+                    && (bool)mLoad.Invoke(null,
+                        new object[] { o });
+                var gameL = Object
+                    .FindFirstObjectByType<
+                        Elandrula.ElandrulaGame>();
+                var bfL = System.Reflection
+                    .BindingFlags.NonPublic
+                    | System.Reflection.BindingFlags
+                        .Instance;
+                object F(string n)
+                {
+                    var f = gtL.GetField(n, bfL);
+                    return gameL != null && f != null
+                        ? f.GetValue(gameL) : null;
+                }
+                var dripLoop = F("dripLoopSrc")
+                    as AudioSource;
+                var ambLoop = F("ambLoopSrc")
+                    as AudioSource;
+                var pipeFlow = F("pipeFlowSrc")
+                    as AudioSource;
+                dormantClipOk = mLoad != null
+                    && !L(true) && L(false)
+                    && F("dripOneClip") == null
+                    && F("rumbleClip") == null
+                    && F("creakWoodClip") == null
+                    && dripLoop != null
+                    && dripLoop.clip == null
+                    && ambLoop != null
+                    && ambLoop.clip == null
+                    && pipeFlow != null
+                    && pipeFlow.clip == null
+                    && F("doorClip") != null
+                    && F("flashClip") != null
+                    && F("creakClip") != null;
+                Debug.Log("[ElandrulaSmoke] "
+                    + "dormantClipOk="
+                    + dormantClipOk);
+            }
+            catch
+            {
+                dormantClipOk = false;
+            }
             bool player = GameObject.Find("Player") != null;
             // v0.6.95: she is inactive in the menu
             // by design (picture menu); Find
@@ -2739,6 +2800,7 @@ namespace Elandrula.EditorTools
                     && retiredCloneOk
                     && deadCodeOk
                     && dormantCallOk
+                    && dormantClipOk
                     && shelfCount == 0
                     ? 0 : 2);
         }

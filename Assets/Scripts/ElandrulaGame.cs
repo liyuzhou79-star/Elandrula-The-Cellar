@@ -1507,7 +1507,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.125";
+        const string AppVersionFallback = "0.6.126";
         static string AppVersion()
         {
             string v = Application.version;
@@ -8393,14 +8393,20 @@ namespace Elandrula
                 Resources.Load<AudioClip>("Audio/sfx-step3"),
             };
             dripLoopSrc = MakeSource(0.16f * sfxVol, true);
-            dripLoopSrc.clip =
-                Resources.Load<AudioClip>("Audio/drip");
+            if (DormantClipShouldLoad(
+                    OnlyDoorFlashAudio))
+                dripLoopSrc.clip =
+                    Resources.Load<AudioClip>(
+                        "Audio/drip"); // v0.6.126
             if (!OnlyDoorFlashAudio
                 && dripLoopSrc.clip != null)
                 dripLoopSrc.Play(); // v0.6.22 dormant: no silent decode
             ambLoopSrc = MakeSource(0.12f * sfxVol, true);
-            ambLoopSrc.clip = Resources.Load<AudioClip>(
-                "Audio/ambient");
+            if (DormantClipShouldLoad(
+                    OnlyDoorFlashAudio))
+                ambLoopSrc.clip =
+                    Resources.Load<AudioClip>(
+                        "Audio/ambient"); // v0.6.126
             if (!OnlyDoorFlashAudio
                 && ambLoopSrc.clip != null) ambLoopSrc.Play();
             // v0.6.34: Demonic is the game's only
@@ -8504,12 +8510,19 @@ namespace Elandrula
             stepLP = stepSrc.gameObject
                 .AddComponent<AudioLowPassFilter>();
             stepLP.cutoffFrequency = 16000f;
-            dripOneClip = Resources.Load<AudioClip>(
-                "Audio/drip-one");
-            rumbleClip = Resources.Load<AudioClip>(
-                "Audio/rumble");
-            creakWoodClip = Resources.Load<AudioClip>(
-                "Audio/creak-wood");
+            if (DormantClipShouldLoad(
+                    OnlyDoorFlashAudio))
+            {
+                dripOneClip =
+                    Resources.Load<AudioClip>(
+                        "Audio/drip-one");
+                rumbleClip =
+                    Resources.Load<AudioClip>(
+                        "Audio/rumble");
+                creakWoodClip =
+                    Resources.Load<AudioClip>(
+                        "Audio/creak-wood");
+            } // v0.6.126 dormant clips not loaded
             // 3D drip pool (positioned, pooled)
             for (int i = 0; i < 3; i++)
             {
@@ -8616,8 +8629,11 @@ namespace Elandrula
             pipeFlowSrc.loop = true;
             pipeFlowSrc.volume = 0f;
             pipeFlowSrc.pitch = 0.55f;
-            pipeFlowSrc.clip =
-                Resources.Load<AudioClip>("Audio/drip");
+            if (DormantClipShouldLoad(
+                    OnlyDoorFlashAudio))
+                pipeFlowSrc.clip =
+                    Resources.Load<AudioClip>(
+                        "Audio/drip"); // v0.6.126
             var pflp = pfo.AddComponent<
                 AudioLowPassFilter>();
             pflp.cutoffFrequency = 700f;
@@ -11341,6 +11357,28 @@ namespace Elandrula
         // one-shots only fire when the layers
         // are live.
         static bool DormantOneShotAllowed(
+            bool onlyDoorFlash)
+        {
+            return !onlyDoorFlash;
+        }
+        // v0.6.126 audit: every consumer of
+        // the five dormant clips (drip loop,
+        // ambience loop, pipe flow, drip
+        // one-shot, distant rumble, wood
+        // creak for cloth/omen/events) is
+        // gated off while OnlyDoorFlashAudio
+        // holds, yet BuildAudio still loaded
+        // all of them every boot (~2.4MB of
+        // source audio, ambience compressed-
+        // in-memory resident all session) for
+        // sounds that can never play. Load
+        // them only when the dormant layers
+        // are live; every consumer already
+        // checks the gate or null first, and
+        // flipping the const restores the
+        // exact old loads. Sources/filters
+        // and the gate itself are untouched.
+        static bool DormantClipShouldLoad(
             bool onlyDoorFlash)
         {
             return !onlyDoorFlash;
