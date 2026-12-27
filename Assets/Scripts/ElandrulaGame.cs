@@ -228,6 +228,31 @@ namespace Elandrula
             if (activePointer != int.MinValue
                 && eventData.pointerId != activePointer)
                 return;
+            // v0.6.162 audit: the owner leaving
+            // the button while still held --
+            // an overlay covering it (pause
+            // panel over the HUD gear/flash,
+            // HELP/SETTINGS over the menu
+            // words), the page scrolling it
+            // out from under the finger, or
+            // sliding off -- must cancel the
+            // click, like the hide path
+            // (v0.6.147). uGUI only checks the
+            // release lands back on the same
+            // object, so holding the gear,
+            // back-key pausing and resuming,
+            // then lifting re-paused at once;
+            // holding Quit while SETTINGS
+            // opened and closed quit on lift.
+            // A plain hover exit has no owner
+            // and suppresses nothing; the
+            // next press clears its own id.
+            if (ElandrulaGame
+                    .OwnerExitSuppressesClick(
+                        activePointer,
+                        eventData.pointerId))
+                suppressedClicks.Add(
+                    eventData.pointerId);
             base.OnPointerExit(eventData);
         }
         public override void OnPointerDown(
@@ -989,6 +1014,24 @@ namespace Elandrula
                 int activePointer)
         {
             return activePointer != int.MinValue;
+        }
+        // v0.6.162 audit: the owning pointer
+        // leaving the button while still
+        // held (covered by an overlay,
+        // scrolled out from under the
+        // finger, slid off) cancels its
+        // click -- see
+        // GuardedButton.OnPointerExit. No
+        // owner (plain hover) and another
+        // pointer's exit suppress nothing.
+        // Internal so GuardedButton shares
+        // the exact decision Smoke asserts.
+        internal static bool
+            OwnerExitSuppressesClick(
+                int activePointer, int pointerId)
+        {
+            return activePointer != int.MinValue
+                && activePointer == pointerId;
         }
         // v0.6.152 audit: the word visual's
         // stale check (v0.6.111) was one-shot:
@@ -2090,7 +2133,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.161";
+        const string AppVersionFallback = "0.6.162";
         static string AppVersion()
         {
             string v = Application.version;

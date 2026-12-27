@@ -1730,6 +1730,7 @@ namespace Elandrula.EditorTools
             bool pauseLeaveOk = false; // v0.6.159
             bool rawTableDeadOk = false; // v0.6.160
             bool hudFadeOk = false; // v0.6.161
+            bool coverClickOk = false; // v0.6.162
             try
             {
                 var gtR = typeof(Elandrula.ElandrulaGame);
@@ -2287,6 +2288,31 @@ namespace Elandrula.EditorTools
                     && hudGuards >= 3;
                 Debug.Log("[ElandrulaSmoke] "
                     + "hudFadeOk=" + hudFadeOk);
+                // v0.6.162: a held button covered
+                // by an overlay (pause panel over
+                // the gear, SETTINGS over Quit)
+                // or scrolled out from under the
+                // finger must not fire on lift
+                // (see OwnerExitSuppressesClick);
+                // verdict table plus the
+                // OnPointerExit guard in source.
+                var mCover = gtR.GetMethod(
+                    "OwnerExitSuppressesClick",
+                    rbfS2);
+                bool CE(int owner, int id) =>
+                    mCover != null
+                    && (bool)mCover.Invoke(null,
+                        new object[] { owner, id });
+                coverClickOk = mCover != null
+                    && CE(0, 0) && CE(1, 1)
+                    && CE(-1, -1)
+                    && !CE(int.MinValue, 0)
+                    && !CE(0, 1) && !CE(1, 0)
+                    && bootSrc.Contains(
+                        "OwnerExitSuppressesClick(");
+                Debug.Log("[ElandrulaSmoke] "
+                    + "coverClickOk="
+                    + coverClickOk);
                 // v0.6.160: the four Raw tables
                 // only feed the scaled copies at
                 // static init and IntroBoxes is
@@ -2553,6 +2579,7 @@ namespace Elandrula.EditorTools
                 menuTapOk = false;
                 pauseLeaveOk = false;
                 hudFadeOk = false;
+                coverClickOk = false;
             }
             // v0.6.106: slow sines ride one
             // wrapped phase (period 200pi; every
@@ -4180,6 +4207,7 @@ namespace Elandrula.EditorTools
                     && pauseLeaveOk
                     && rawTableDeadOk
                     && hudFadeOk
+                    && coverClickOk
                     && slowPhaseOk
                     && steadyTransformOk
                     && lockGuardOk
