@@ -2395,14 +2395,15 @@ namespace Elandrula.EditorTools
                     "DoorSimLive", bfD);
                 var mCull = gtD.GetMethod(
                     "CullSweepLive", bfD);
-                var mMenu = gtD.GetMethod(
-                    "MenuSceneLive", bfD);
                 bool B(System.Reflection.MethodInfo m,
                         bool a, bool b) =>
                     m != null && (bool)m.Invoke(null,
                         new object[] { a, b });
+                // v0.6.129: menu-scene gate gone
+                // with the dead 3D menu scene
+                // (menuDeadOk below)
                 deadSimOk = mDoor != null
-                    && mCull != null && mMenu != null
+                    && mCull != null
                     && B(mDoor, false, false)
                     && !B(mDoor, true, false)
                     && !B(mDoor, false, true)
@@ -2410,11 +2411,7 @@ namespace Elandrula.EditorTools
                     && B(mCull, true, true)
                     && !B(mCull, true, false)
                     && !B(mCull, false, true)
-                    && !B(mCull, false, false)
-                    && B(mMenu, true, true)
-                    && !B(mMenu, true, false)
-                    && !B(mMenu, false, true)
-                    && !B(mMenu, false, false);
+                    && !B(mCull, false, false);
                 Debug.Log("[ElandrulaSmoke] "
                     + "deadSimOk=" + deadSimOk);
             }
@@ -2784,6 +2781,72 @@ namespace Elandrula.EditorTools
             {
                 navEventsOk = false;
             }
+            // v0.6.129: dead 3D menu scene
+            // chain (builder returned after a
+            // never-activated root since
+            // v0.6.41) must stay gone; the
+            // picture menu roots stay live.
+            bool menuDeadOk = false;
+            try
+            {
+                var gtM = typeof(
+                    Elandrula.ElandrulaGame);
+                var bfM = System.Reflection
+                    .BindingFlags.NonPublic
+                    | System.Reflection.BindingFlags
+                        .Instance
+                    | System.Reflection.BindingFlags
+                        .Static;
+                menuDeadOk =
+                    gtM.GetMethod("BuildMenuScene",
+                        bfM) == null
+                    && gtM.GetMethod(
+                        "BuildMenuDarkVeil", bfM)
+                        == null
+                    && gtM.GetMethod(
+                        "BuildMenuDustFog", bfM)
+                        == null
+                    && gtM.GetMethod("MenuSprite",
+                        bfM) == null
+                    && gtM.GetMethod("MenuSceneLive",
+                        bfM) == null
+                    && gtM.GetField("menuSceneRoot",
+                        bfM) == null
+                    && gtM.GetField("menuHeadCard",
+                        bfM) == null
+                    && gtM.GetField("menuHeadCardBase",
+                        bfM) == null
+                    && gtM.GetField("menuDust",
+                        bfM) == null
+                    && gtM.GetField("menuFogRends",
+                        bfM) == null
+                    && gtM.GetField("menuFogMats",
+                        bfM) == null
+                    && gtM.GetField("menuFogBaseX",
+                        bfM) == null
+                    && gtM.GetField("menuFogPhase",
+                        bfM) == null
+                    && gtM.GetField("menuFogAlpha",
+                        bfM) == null
+                    && gtM.GetField("menuFillLight",
+                        bfM) == null
+                    && gtM.GetField("menuTopLight",
+                        bfM) == null
+                    && gtM.GetField("menuFaceLight",
+                        bfM) == null
+                    && gtM.GetField("menuTwPhase",
+                        bfM) == null
+                    && gtM.GetField("menuRoot",
+                        bfM) != null
+                    && gtM.GetField("menuBgRt",
+                        bfM) != null;
+                Debug.Log("[ElandrulaSmoke] "
+                    + "menuDeadOk=" + menuDeadOk);
+            }
+            catch
+            {
+                menuDeadOk = false;
+            }
             bool player = GameObject.Find("Player") != null;
             // v0.6.95: she is inactive in the menu
             // by design (picture menu); Find
@@ -2876,6 +2939,7 @@ namespace Elandrula.EditorTools
                     && dormantClipOk
                     && rippleDeadOk
                     && navEventsOk
+                    && menuDeadOk
                     && shelfCount == 0
                     ? 0 : 2);
         }

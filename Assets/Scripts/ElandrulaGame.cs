@@ -1507,7 +1507,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.128";
+        const string AppVersionFallback = "0.6.129";
         static string AppVersion()
         {
             string v = Application.version;
@@ -1709,35 +1709,20 @@ namespace Elandrula
         // keep priority), pause holds still.
         WhiteBalance postWhite;
         float regionTemp, regionTint, regionSat; // v0.6.13 audit: was -12 residue, gen-1 saturation 0
-        Light menuFaceLight;
-        // v0.2.2 darkness audit + flashlight sway:
-        // menu lights only in menu/intro; beam lags
-        // head turns and sways with steps (restrained)
-        Light menuFillLight, menuTopLight;
-        // v0.2.5 menu head presence: slow breath bob +
-        // rare small tilt-and-hold (no body, no jump)
-        // v0.6.127 audit: menuTilt trio declared
-        // and never read or written; removed.
-        // v0.6.124 audit: two menu-head
-        // fields were declared and never
-        // read or written (menu head is
-        // the picture card now); removed.
-        Transform menuHeadCard; // v0.6.35 head-only picture card
-        Vector3 menuHeadCardBase;
+        // v0.6.129 audit: the 3D menu scene
+        // (corridor/lights/head card/dust/fog)
+        // retired whole; the menu is the
+        // full-screen picture since v0.6.41
+        // and those fields were only assigned
+        // in unreachable code after an early
+        // return. Picture + breathing scale
+        // below are untouched.
         // v0.3.8 menu details: title micro-flicker synced
         // to far door sounds, corner ghost-state line
         Text menuTitleText;
         RectTransform menuBgRt;
         Text bootLoadText; // v0.6.45 restart build cover
         float menuTitleFlickerUntil;
-        // v0.5.1 menu dust/fog: cold motes drifting
-        // in the menu corridor light + slow fog
-        // bands behind her head; menu scene only,
-        // UI canvas always renders above them
-        ParticleSystem menuDust;
-        Renderer[] menuFogRends;
-        Material[] menuFogMats;
-        float[] menuFogBaseX, menuFogPhase, menuFogAlpha;
         Transform flashT;
         // v0.6.3 held flashlight body (user: could
         // not see it being held): small iron torch
@@ -1759,7 +1744,7 @@ namespace Elandrula
 
         Canvas canvas;
         GameObject menuRoot, hudRoot, pauseRoot, endRoot, veinRoot,
-            helpRoot, menuSceneRoot, settingsRoot;
+            helpRoot, settingsRoot;
         Image[] veinImgs;
         ScrollRect helpScrollRect, pauseScrollRect,
             settingsScrollRect; // v0.6.7 scroll reset
@@ -1916,7 +1901,7 @@ namespace Elandrula
         // no reader since keys stopped
         // spinning (v0.6.62 wall-hung); the
         // per-frame accumulate is gone.
-        float shakePhase, menuTwPhase;
+        float shakePhase; // v0.6.129 dead menu phase removed
         float slowPhase = -1f; // v0.6.106
         // v0.6.1 PLAY fade: menu sound bed ducks
         // with the black fade, restores on fade-in
@@ -2461,11 +2446,9 @@ namespace Elandrula
             Debug.Log("[Elandrula] boot stage 氛围 "
                 + ((Time.realtimeSinceStartup - bootT0)
                     * 1000f).ToString("0") + "ms sliced");
-            BootStage("菜单场景", () =>
-            {
-                BuildMenuScene();
-                BuildGhost();
-            });
+            // v0.6.129: no 3D menu scene stage;
+            // she builds alone (picture menu)
+            BootStage("她", BuildGhost);
             yield return null;
             BootStage("声音", BuildAudio);
             // preload one-shots: first door/step/scream
@@ -7798,521 +7781,16 @@ namespace Elandrula
         }
 
 
-        // v0.1.4 menu backdrop: a real 3D cellar corridor far
-        // outside the map (z 72..84), our own Poly Haven
-        // textures. Only her head shows in the darkness at
-        // the end (user 02:31: no body, no dress, head only
-        // a little bigger than the v0.1.3 screenshot).
-        void BuildMenuScene()
-        {
-            menuSceneRoot = new GameObject("MenuScene");
-            menuSceneRoot.transform.SetParent(transform, false);
-            // v0.6.41 user: menu is the target image
-            // pasted full-screen; 3D menu scene off
-            menuSceneRoot.SetActive(false);
-            Debug.Log("[Elandrula] v0.6.44 sfx + menu ghost toggle");
-            return;
-            var root = menuSceneRoot.transform;
-            // floor / ceiling / side walls / end wall
-            Box("MenuFloor", new Vector3(0f, -0.1f, 78f),
-                new Vector3(4.2f, 0.2f, 13f), floorMat, root);
-            Box("MenuCeil", new Vector3(0f, 3.25f, 78f),
-                new Vector3(4.2f, 0.2f, 13f), ceilMat, root);
-            Box("MenuWallL", new Vector3(-1.95f, 1.6f, 78f),
-                new Vector3(0.3f, 3.2f, 13f), wallMat, root);
-            Box("MenuWallR", new Vector3(1.95f, 1.6f, 78f),
-                new Vector3(0.3f, 3.2f, 13f), wallMat, root);
-            Box("MenuWallEnd", new Vector3(0f, 1.6f, 84.2f),
-                new Vector3(4.2f, 3.2f, 0.3f), wallMat, root);
-            // damp skirting strips along the wall bases
-            var stainMat = new Material(Shader.Find(
-                "Universal Render Pipeline/Lit"));
-            stainMat.color = new Color(0.035f, 0.045f, 0.035f);
-            stainMat.SetFloat("_Smoothness", 0.05f); // v0.6.5
-            foreach (float x in new[] { -1.79f, 1.79f })
-                Box("MenuStain", new Vector3(x, 0.32f, 78f),
-                    new Vector3(0.03f, 0.64f, 12.6f),
-                    stainMat, root);
-            // damp stain decals (ambientCG Leaking CC0,
-            // same as in-game) low on both menu walls
-            for (int si = 0; si < 6; si++)
-            {
-                var stex = Resources.Load<Texture2D>(
-                    "TexturesV016/stain" + (si % 4 + 1));
-                if (stex == null) break;
-                var sm = new Material(Shader.Find(
-                    "Universal Render Pipeline/Lit"));
-                sm.SetTexture("_BaseMap", stex);
-                sm.color = new Color(0.5f, 0.53f, 0.46f, 0.9f);
-                sm.SetFloat("_Smoothness", 0.05f); // v0.6.5
-                sm.SetFloat("_Surface", 1f);
-                sm.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
-                sm.SetInt("_DstBlend",
-                    (int)BlendMode.OneMinusSrcAlpha);
-                sm.SetInt("_ZWrite", 0);
-                sm.renderQueue = 3000;
-                float side = si % 2 == 0 ? -1f : 1f;
-                var quad = GameObject.CreatePrimitive(
-                    PrimitiveType.Quad);
-                quad.name = "MenuStainDecal";
-                quad.transform.SetParent(root, false);
-                quad.transform.position = new Vector3(
-                    side * 1.79f, 0.55f + (si % 3) * 0.35f,
-                    75.4f + si * 1.45f);
-                quad.transform.localScale = new Vector3(
-                    1.5f, 1.1f, 1f);
-                quad.transform.rotation = Quaternion.Euler(
-                    0f, side > 0f ? -90f : 90f, 0f);
-                var qr = quad.GetComponent<Renderer>();
-                qr.sharedMaterial = sm;
-                qr.shadowCastingMode = ShadowCastingMode.Off;
-                Destroy(quad.GetComponent<Collider>());
-            }
-            // wooden doors set into both walls, dark frames
-            foreach (var d in new[]
-            {
-                new Vector2(-1.78f, 76.6f),
-                new Vector2(1.78f, 77.8f),
-                new Vector2(-1.78f, 80.4f),
-                new Vector2(1.78f, 81.6f),
-            })
-            {
-                Box("MenuDoorFrame",
-                    new Vector3(d.x, 1.06f, d.y),
-                    new Vector3(0.06f, 2.14f, 1.24f),
-                    darkMat, root);
-                Box("MenuDoor",
-                    new Vector3(d.x * 0.995f, 1.02f, d.y),
-                    new Vector3(0.05f, 2.04f, 1.1f),
-                    doorMat, root);
-            }
-            // v0.2.5 corridor depth: near-black shadow
-            // bands beside each menu door + a darker end
-            // wall behind her head (fog/vignette unchanged)
-            var doorShadowMat = new Material(Shader.Find(
-                "Universal Render Pipeline/Lit"));
-            doorShadowMat.color =
-                new Color(0.008f, 0.008f, 0.010f);
-            doorShadowMat.SetFloat("_Smoothness", 0f);
-            foreach (var d in new[]
-            {
-                new Vector2(-1.78f, 76.6f),
-                new Vector2(1.78f, 77.8f),
-                new Vector2(-1.78f, 80.4f),
-                new Vector2(1.78f, 81.6f),
-            })
-            foreach (float dz in new[] { -0.78f, 0.78f })
-            {
-                var band = Box("MenuDoorShadow",
-                    new Vector3(d.x * 0.985f, 1.25f,
-                        d.y + dz),
-                    new Vector3(0.04f, 2.5f, 0.34f),
-                    doorShadowMat, root);
-                band.GetComponent<Renderer>()
-                    .shadowCastingMode =
-                    ShadowCastingMode.Off;
-                Destroy(band.GetComponent<Collider>());
-            }
-            // v0.6.34 user: no hard black rectangle
-            // behind her. The end wall stays stone;
-            // darkness wraps her head as a gradient
-            // veil (below) that fades into the lit
-            // corridor, strong conflict, soft edge.
-            // ceiling beams
-            var beamMat = ResMat("Plank", 3f);
-            foreach (float z in new[] { 75.2f, 77.6f, 80f, 82.4f })
-                Box("MenuBeam", new Vector3(0f, 3.02f, z),
-                    new Vector3(3.9f, 0.26f, 0.26f), beamMat, root);
-            // puddles (glossy) + dried blood stains (dark red)
-            var puddleMat = new Material(Shader.Find(
-                "Universal Render Pipeline/Lit"));
-            puddleMat.color = new Color(0.015f, 0.025f, 0.04f);
-            puddleMat.SetFloat("_Smoothness", 0.95f);
-            puddleMat.SetFloat("_Metallic", 0.1f);
-            var bloodMat = new Material(Shader.Find(
-                "Universal Render Pipeline/Lit"));
-            bloodMat.color = new Color(0.10f, 0.012f, 0.012f);
-            bloodMat.SetFloat("_Smoothness", 0.45f);
-            foreach (var q in new Vector4[0]) // v0.6.3 menu puddles removed
-            {
-                var pud = GameObject.CreatePrimitive(
-                    PrimitiveType.Cylinder);
-                pud.transform.SetParent(root, false);
-                pud.transform.position =
-                    new Vector3(q.x, 0.012f, q.y);
-                pud.transform.localScale =
-                    new Vector3(q.z, 0.012f, q.w);
-                pud.GetComponent<Renderer>().sharedMaterial =
-                    puddleMat;
-                Destroy(pud.GetComponent<Collider>());
-            }
-            // v0.6.35: red discs removed from the menu
-            // (glaring in the torch pool, user device)
-            foreach (var q in new Vector4[0])
-            {
-                var bl = GameObject.CreatePrimitive(
-                    PrimitiveType.Cylinder);
-                bl.transform.SetParent(root, false);
-                bl.transform.position =
-                    new Vector3(q.x, 0.014f, q.y);
-                bl.transform.localScale =
-                    new Vector3(q.z, 0.01f, q.w);
-                bl.GetComponent<Renderer>().sharedMaterial =
-                    bloodMat;
-                Destroy(bl.GetComponent<Collider>());
-            }
-            // v0.1.7: crate/barrel silhouettes removed
-            // (scene + doors only, no furniture in menu)
-            // lights: dim fill near the camera so the near
-            // walls read, a weak cold spot on her face only,
-            // and a faint top light mid-corridor. Exposure
-            // stays low; she must not glow white.
-            var fill = new GameObject("MenuFill");
-            fill.transform.SetParent(root, false);
-            fill.transform.position = new Vector3(0f, 1.7f, 74.2f); // v0.6.5 gen-1 fill at camera
-            var fl = fill.AddComponent<Light>();
-            menuFillLight = fl;
-            fl.type = LightType.Point;
-            fl.color = new Color(0.85f, 0.88f, 0.95f); // v0.6.4 gen-1 menu fill
-            fl.intensity = 0.8f; // v0.6.40 ChatGPT plan: menu fill only
-            fl.range = 7f;
-            var top = new GameObject("MenuTop");
-            top.transform.SetParent(root, false);
-            top.transform.position = new Vector3(0f, 2.95f, 78.6f);
-            var tl = top.AddComponent<Light>();
-            menuTopLight = tl;
-            tl.type = LightType.Point;
-            tl.color = new Color(0.85f, 0.80f, 0.70f);
-            tl.intensity = 0f; // v0.6.4 gen-1 has no top light
-            tl.range = 6f;
-            var face = new GameObject("MenuFaceLight");
-            face.transform.SetParent(root, false);
-            // handheld: same offset from the eye as
-            // in game (camT + (0.12,-0.08,0.05)), so
-            // the pool falls like a held torch, not
-            // a lamp parked in the screen corner
-            face.transform.position = new Vector3(0.12f, 1.54f, 74.25f);
-            // v0.6.34: the menu torch is the in-game
-            // flashlight (same 58/32 cone, warm,
-            // range 20, locked brighter 75) aimed
-            // forward-down so the pool lands on the
-            // near floor; her face at the corridor
-            // end sits in the cone's weak edge and
-            // is only faintly picked out, never lit
-            // white (user + reference image)
-            face.transform.LookAt(new Vector3(0.1f, 0.35f, 79.5f)); // v0.6.37 user: torch forward, pool ahead + door bottoms
-            var sl = face.AddComponent<Light>();
-            menuFaceLight = sl;
-            sl.type = LightType.Spot;
-            sl.spotAngle = 58f;
-            sl.innerSpotAngle = 32f;
-            sl.color = new Color(1f, 0.93f, 0.82f);
-            sl.intensity = 75f;
-            sl.range = 20f;
-            BuildMenuDarkVeil(root);
-            BuildMenuDustFog(root);
-        }
-
-        // v0.6.34 gradient darkness around her head:
-        // a transparent quad in front of the ghost
-        // whose alpha is 0 over her face, rises to
-        // near-black in a ring around the head, then
-        // falls back to 0 toward the lit corridor.
-        // No hard edge, no black rectangle; the
-        // torch side stays lit and the dark takes
-        // over within a short gradient.
-        // v0.6.35 (user device: shoulders/dress above
-        // the floor and no darkness behind her both
-        // failed; picture card allowed, menu is not
-        // walkable). Measured off the reference menu:
-        // darkness fills the corridor opening centre,
-        // pure black, edges feather into the walls;
-        // face dark grey, eye/mouth black holes, head
-        // fills the darkness top to bottom; torch pool
-        // bright near, gradient into black at the end.
-        // v0.6.36: menu veil/card/floor-gradient must
-        // be Unlit transparent. Lit ate only the ~0.10
-        // ambient at the corridor end, crushing the
-        // already-dark head card (centre ~25/255) to
-        // ~2/255 on device: the whole head vanished
-        // into the veil. Transparent keyword set
-        // explicitly; _Surface alone does not switch
-        // the URP shader variant.
-        // v0.6.39 root cause of three missed
-        // versions: the runtime-created URP Unlit
-        // transparent variant has no material asset
-        // referencing it, so the build strips it;
-        // EnableKeyword at runtime cannot resurrect
-        // a stripped variant and veil/card/floor
-        // never render on device (editor smoke
-        // still passes). Fix: SpriteRenderer with
-        // its default Sprites/Default material
-        // (GraphicsSettings m_SpritesDefaultMaterial
-        // is resident in every build). Layer order
-        // wall -> darkness veil -> head card via
-        // sortingOrder. No web assets; the head is
-        // her own three-view crop, brightness baked
-        // into the texture (centre ~62/255) because
-        // sprite colour is not an HDR multiplier.
-        static SpriteRenderer MenuSprite(Transform root,
-            string name, Texture2D tex, Vector3 pos,
-            Vector3 size, Quaternion rot, int order)
-        {
-            var go = new GameObject(name);
-            go.transform.SetParent(root, false);
-            go.transform.position = pos;
-            go.transform.rotation = rot;
-            go.transform.localScale = new Vector3(
-                size.x / (tex.width / 100f),
-                size.y / (tex.height / 100f), 1f);
-            var sr = go.AddComponent<SpriteRenderer>();
-            sr.sprite = Sprite.Create(tex,
-                new Rect(0, 0, tex.width, tex.height),
-                new Vector2(0.5f, 0.5f), 100f);
-            sr.sortingLayerName = "Default";
-            sr.sortingOrder = order;
-            sr.color = Color.white;
-            sr.shadowCastingMode = ShadowCastingMode.Off;
-            sr.receiveShadows = false;
-            return sr;
-        }
-
-        void BuildMenuDarkVeil(Transform root)
-        {
-            // v0.6.40 ChatGPT final plan, menu only:
-            // wall z84.2 -> rounded-rect darkness
-            // veil z83.90 order20 -> head z83.50
-            // order30. Flashlight untouched.
-            const int W = 512, H = 512;
-            var veilTex = new Texture2D(W, H,
-                TextureFormat.RGBA32, false);
-            veilTex.name = "MenuDarknessGradient";
-            veilTex.filterMode = FilterMode.Bilinear;
-            veilTex.wrapMode = TextureWrapMode.Clamp;
-            for (int y = 0; y < H; y++)
-                for (int x = 0; x < W; x++)
-                {
-                    float u = (x + 0.5f) / W;
-                    float v = (y + 0.5f) / H;
-                    float dx = Mathf.Abs(u - 0.5f) * 2f;
-                    float dy = Mathf.Abs(v - 0.5f) * 2f;
-                    const float exponent = 6f;
-                    float d = Mathf.Pow(
-                        Mathf.Pow(dx, exponent)
-                        + Mathf.Pow(dy, exponent),
-                        1f / exponent);
-                    float fade = Mathf.SmoothStep(
-                        0.74f, 1.04f, d);
-                    float alpha = (1f - fade) * 0.995f;
-                    veilTex.SetPixel(x, y,
-                        new Color(0f, 0f, 0f, alpha));
-                }
-            veilTex.Apply(false, true);
-            MenuSprite(root, "MenuDarkVeil", veilTex,
-                new Vector3(0.1f, 1.62f, 78.75f),
-                new Vector3(5.4f, 3.8f, 1f),
-                Quaternion.Euler(0f, 180f, 0f), 20);
-            // MenuFloorDark removed (v0.6.40 plan)
-            var headTex = Resources.Load<Texture2D>(
-                "Map/menu-head");
-            if (headTex == null)
-            {
-                Debug.LogError(
-                    "[Elandrula] Cannot load Map/menu-head");
-                return;
-            }
-            headTex.filterMode = FilterMode.Bilinear;
-            const float headHeight = 2.05f;
-            float aspect = (float)headTex.width
-                / headTex.height;
-            float headWidth = headHeight * aspect;
-            var head = MenuSprite(root, "MenuHeadCard",
-                headTex,
-                new Vector3(0.1f, 1.66f, 78.35f),
-                new Vector3(headWidth, headHeight, 1f),
-                Quaternion.Euler(0f, 180f, 0f), 30);
-            menuHeadCard = head.transform;
-            menuHeadCardBase = head.transform.position;
-            Debug.Log("[Elandrula] v0.6.41 menu head card on "
-                + headWidth + "x" + headHeight);
-        }
-
-        // v0.5.1 menu dust/fog (DESIGN v0.5.1): one
-        // prewarmed cold mote layer through the menu
-        // corridor + three soft fog bands behind her
-        // head (z 82.2..83.6, head at 80.4) drifting
-        // sideways very slowly. All under
-        // menuSceneRoot, so StartGameNow switching
-        // the menu scene off removes every bit of it
-        // from the game; the UI canvas is screen
-        // space above, buttons never get covered.
-        // Procedural soft textures, no new assets.
-        void BuildMenuDustFog(Transform root)
-        {
-            // soft round dot, same recipe as beam dust
-            var dot = new Texture2D(32, 32);
-            for (int yy = 0; yy < 32; yy++)
-                for (int xx = 0; xx < 32; xx++)
-                {
-                    float dx = (xx - 15.5f) / 15.5f;
-                    float dy = (yy - 15.5f) / 15.5f;
-                    float a = Mathf.Clamp01(
-                        1f - Mathf.Sqrt(dx * dx + dy * dy));
-                    dot.SetPixel(xx, yy,
-                        new Color(1f, 1f, 1f, a * a));
-                }
-            dot.Apply();
-            var dustGo = new GameObject("MenuDust");
-            dustGo.transform.SetParent(root, false);
-            dustGo.transform.position =
-                new Vector3(0f, 1.55f, 79.1f);
-            menuDust = dustGo.AddComponent<ParticleSystem>();
-            var main = menuDust.main;
-            main.maxParticles = 220;
-            main.prewarm = true;
-            main.startLifetime =
-                new ParticleSystem.MinMaxCurve(9f, 16f);
-            main.startSpeed =
-                new ParticleSystem.MinMaxCurve(0.008f, 0.03f);
-            main.startSize =
-                new ParticleSystem.MinMaxCurve(0.008f, 0.022f);
-            // cold menu light colour, alpha capped low
-            // so near-camera motes never fog the buttons
-            main.startColor = new Color(0.78f, 0.84f,
-                0.95f, 0.20f);
-            main.simulationSpace =
-                ParticleSystemSimulationSpace.World;
-            main.gravityModifier = 0f;
-            var emission = menuDust.emission;
-            emission.rateOverTime = 16f;
-            var shape = menuDust.shape;
-            shape.shapeType = ParticleSystemShapeType.Box;
-            // corridor volume, kept off the camera
-            // plane (camera z 74.2) and short of the
-            // end wall; buttons sit in screen space
-            // above all of it regardless
-            shape.scale = new Vector3(3.2f, 2.7f, 8.6f);
-            var vel = menuDust.velocityOverLifetime;
-            vel.enabled = true;
-            vel.x = new ParticleSystem.MinMaxCurve(
-                -0.012f, 0.012f);
-            vel.y = new ParticleSystem.MinMaxCurve(
-                -0.020f, -0.006f);
-            vel.z = new ParticleSystem.MinMaxCurve(
-                -0.008f, 0.008f);
-            var col = menuDust.colorOverLifetime;
-            col.enabled = true;
-            var grad = new Gradient();
-            grad.SetKeys(
-                new[]
-                {
-                    new GradientColorKey(Color.white, 0f),
-                    new GradientColorKey(Color.white, 1f),
-                },
-                new[]
-                {
-                    new GradientAlphaKey(0f, 0f),
-                    new GradientAlphaKey(1f, 0.18f),
-                    new GradientAlphaKey(1f, 0.82f),
-                    new GradientAlphaKey(0f, 1f),
-                });
-            col.color = grad;
-            var rend = menuDust.GetComponent<
-                ParticleSystemRenderer>();
-            var dustMat = ParticleMat();
-            dustMat.SetTexture("_BaseMap", dot);
-            dustMat.SetFloat("_Surface", 1f);
-            dustMat.SetInt("_SrcBlend", (int)UnityEngine
-                .Rendering.BlendMode.SrcAlpha);
-            dustMat.SetInt("_DstBlend", (int)UnityEngine
-                .Rendering.BlendMode.One);
-            dustMat.SetInt("_ZWrite", 0);
-            dustMat.renderQueue = 3090;
-            rend.material = dustMat;
-            rend.shadowCastingMode = UnityEngine.Rendering
-                .ShadowCastingMode.Off;
-            rend.receiveShadows = false;
-
-            // fog bands: wide soft horizontal smears,
-            // alpha fades to zero at every edge so no
-            // quad border can ever read
-            const int FW = 128, FH = 32;
-            var fogTex = new Texture2D(FW, FH);
-            for (int yy = 0; yy < FH; yy++)
-                for (int xx = 0; xx < FW; xx++)
-                {
-                    float u = xx / (float)(FW - 1);
-                    float v = yy / (float)(FH - 1);
-                    float ax = Mathf.Sin(u * Mathf.PI);
-                    float ay = Mathf.Sin(v * Mathf.PI);
-                    // two slow humps so the band is not
-                    // a uniform slab
-                    float hump = 0.72f + 0.28f * Mathf.Sin(
-                        u * 9.4f + 1.7f);
-                    float a = ax * ax * ay * ay * hump;
-                    fogTex.SetPixel(xx, yy,
-                        new Color(1f, 1f, 1f, a));
-                }
-            fogTex.Apply();
-            // z, y, width, height, base alpha, phase
-            var bands = new[]
-            {
-                new float[] { 80.2f, 1.05f, 4.6f, 1.5f,
-                    0.05f, 0.0f },
-                new float[] { 80.5f, 1.55f, 5.2f, 1.9f,
-                    0.06f, 2.1f },
-                new float[] { 80.75f, 0.85f, 5.8f, 1.3f,
-                    0.07f, 4.4f },
-            };
-            menuFogRends = new Renderer[bands.Length];
-            menuFogMats = new Material[bands.Length];
-            menuFogBaseX = new float[bands.Length];
-            menuFogPhase = new float[bands.Length];
-            menuFogAlpha = new float[bands.Length];
-            for (int i = 0; i < bands.Length; i++)
-            {
-                var b = bands[i];
-                var quad = GameObject.CreatePrimitive(
-                    PrimitiveType.Quad);
-                quad.name = "MenuFogBand";
-                quad.transform.SetParent(root, false);
-                quad.transform.position =
-                    new Vector3(0f, b[1], b[0]);
-                quad.transform.localScale =
-                    new Vector3(b[2], b[3], 1f);
-                // quad +Z faces the end wall by
-                // default; turn it to the camera
-                quad.transform.rotation =
-                    Quaternion.Euler(0f, 180f, 0f);
-                var fm = ParticleMat();
-                fm.SetTexture("_BaseMap", fogTex);
-                fm.color = new Color(0.62f, 0.68f, 0.80f,
-                    b[4]);
-                fm.SetFloat("_Surface", 1f);
-                fm.SetInt("_SrcBlend", (int)UnityEngine
-                    .Rendering.BlendMode.SrcAlpha);
-                fm.SetInt("_DstBlend", (int)UnityEngine
-                    .Rendering.BlendMode.One);
-                fm.SetInt("_ZWrite", 0);
-                // behind the dust, ahead of the walls;
-                // depth test stays on so her head (in
-                // front of every band) occludes the fog
-                fm.renderQueue = 3080;
-                var qr = quad.GetComponent<Renderer>();
-                qr.sharedMaterial = fm;
-                qr.shadowCastingMode = UnityEngine
-                    .Rendering.ShadowCastingMode.Off;
-                qr.receiveShadows = false;
-                Destroy(quad.GetComponent<Collider>());
-                menuFogRends[i] = qr;
-                menuFogMats[i] = fm;
-                menuFogBaseX[i] = 0f;
-                menuFogPhase[i] = b[5];
-                menuFogAlpha[i] = b[4];
-            }
-            Debug.Log("[Elandrula] menu dust/fog bands="
-                + bands.Length);
-        }
+        // v0.6.129 audit: BuildMenuScene and
+        // its only callees (dark veil / head
+        // card sprite / dust-fog) removed.
+        // Since v0.6.41 the menu is the pasted
+        // picture with the camera off; the
+        // scene builder returned right after
+        // creating a never-activated root, so
+        // ~540 lines stayed in the dll and
+        // Update null-checked its lights and
+        // sway every frame for nothing.
 
         // Her head only: model scaled up and sunk so the
         // body/dress are under the floor and in darkness,
@@ -8329,17 +7807,14 @@ namespace Elandrula
 
         void PlaceMenuGhost()
         {
-            // v0.6.35: menu head is the picture card
-            // (BuildMenuDarkVeil); the 3D model never
-            // shows in the menu (shoulders/dress above
-            // the floor failed on device). In-game
-            // encounter placement is untouched.
+            // v0.6.35: the 3D model never shows
+            // in the menu (picture menu since
+            // v0.6.41); in-game encounter
+            // placement is untouched. v0.6.129:
+            // dead head-card write + per-menu
+            // card=False log removed.
             if (ghostT != null)
                 ghostT.gameObject.SetActive(false);
-            if (menuHeadCard != null)
-                menuHeadCard.position = menuHeadCardBase;
-            Debug.Log("[Elandrula] menu head card placed"
-                + " card=" + (menuHeadCard != null));
         }
 
         AudioSource MakeSource(float vol, bool loop)
@@ -10441,10 +9916,8 @@ namespace Elandrula
             if (bootLoadText != null)
                 bootLoadText.gameObject.SetActive(false);
             StopRetainedAudio(); // v0.6.10
-            // camera stands in the menu corridor; gameplay
-            // transform is restored in StartGame
-            if (menuSceneRoot != null)
-                menuSceneRoot.SetActive(false); // v0.6.41 image menu
+            // v0.6.129: picture menu, no 3D menu
+            // scene root to switch off
             if (cc != null) cc.enabled = false;
             // v0.6.58 audit: menu picture is opaque
             // overlay UI; stop rendering the cellar
@@ -10605,8 +10078,6 @@ namespace Elandrula
             // v0.6.17 audit: HELP tapped during the
             // PLAY fade stayed open over the HUD
             if (helpRoot != null) helpRoot.SetActive(false);
-            if (menuSceneRoot != null)
-                menuSceneRoot.SetActive(false);
             if (ghostT != null)
             {
                 ghostT.gameObject.SetActive(false);
@@ -11444,11 +10915,8 @@ namespace Elandrula
         {
             return hasCam && camEnabled;
         }
-        static bool MenuSceneLive(bool hasRoot,
-            bool rootActive)
-        {
-            return hasRoot && rootActive;
-        }
+        // v0.6.129: menu-scene gate removed with
+        // the dead 3D menu scene it gated.
 
         // v0.6.121 audit: flashlight dead chain.
         // Gen-1 lamp is fixed colour (v0.6.5),
@@ -11861,7 +11329,7 @@ namespace Elandrula
                 { screamSrc.Stop(); lbFade = -1f; }
             }
             // v0.6.55 audit: door shake /
-            // title flicker / menu-head twitch read
+            // title flicker read
             // Sin(Time.time * 55..70); after hours
             // (menu left overnight) the float
             // argument quantizes to visible steps.
@@ -11872,9 +11340,6 @@ namespace Elandrula
             shakePhase = Mathf.Repeat(
                 shakePhase + dt * 55f,
                 Mathf.PI * 2f);
-            menuTwPhase = Mathf.Repeat(
-                menuTwPhase + dt * 12f,
-                Mathf.PI * 20f);
             // v0.6.106: slow-sine phase (see
             // SlowPhaseNext); seed once from the
             // absolute clock so values match the
@@ -12323,21 +11788,9 @@ namespace Elandrula
                     doorCreakSrc.pitch = creakPitchNext;
             }
             // v0.6.62 wall-hung keys: no spin
-            // v0.2.2 menu lights only in menu/intro:
-            // in game they are off (no leak, saves frames);
-            // pause keeps the same darkness as playing
-            bool menuLights = state == State.Menu
-                || state == State.Intro;
-            // v0.6.61 perf: change-only writes
-            if (menuFillLight != null
-                && menuFillLight.enabled != menuLights)
-                menuFillLight.enabled = menuLights;
-            if (menuTopLight != null
-                && menuTopLight.enabled != menuLights)
-                menuTopLight.enabled = menuLights;
-            if (menuFaceLight != null
-                && menuFaceLight.enabled != menuLights)
-                menuFaceLight.enabled = menuLights;
+            // v0.6.129: menu-light toggles gone
+            // (lights only existed in the dead
+            // 3D menu scene, always null here)
             // flashlight sputter during an encounter:
             // v0.2.2 rhythmic pulse synced with the vein/
             // chromatic swell (same trigger), not pure
@@ -13534,56 +12987,11 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                     menuTitleText.color = new Color(
                         0.72f * fk, 0.07f * fk, 0.05f * fk);
                 }
-                // v0.6.119: menu sway needs the
-                // player stage outputs
-                // v0.6.120: and a live menu scene;
-                // the picture menu never activates
-                // it, so these writes were dead
-                bool menuSceneLive = MenuSceneLive(
-                    menuSceneRoot != null,
-                    menuSceneRoot != null
-                        && menuSceneRoot.activeSelf);
-                if (menuSceneLive && playerT != null)
-                    playerT.position = new Vector3(
-                        Mathf.Sin(sp * 0.23f) * 0.05f,
-                        0f, 74.2f);
-                if (menuSceneLive && camT != null)
-                    camT.localRotation =
-                        Quaternion.Euler(
-                            2.5f + Mathf.Sin(
-                                sp * 0.31f) * 0.5f,
-                            Mathf.Sin(sp * 0.19f)
-                                * 0.8f, 0f);
-                // v0.2.5 her head: ~6s breath bob (3cm)
-                // and a rare small tilt-and-hold instead
-                // of constant sway; stillness presses more
-                if (menuSceneLive
-                    && menuHeadCard != null)
-                {
-                    // v0.6.6 gen-1 menu sway, gentler:
-                    // continuous slight forward/back
-                    // pitch + left/right roll loop,
-                    // no twitch, no jump
-                    float breath = Mathf.Sin(sp * 1.05f);
-                    menuHeadCard.position = menuHeadCardBase
-                        + new Vector3(
-                            Mathf.Sin(sp * 0.21f) * 0.015f,
-                            breath * 0.012f, 0f);
-                    // v0.6.38 menu head twitches like
-                    // in game, gentler: ~2Hz roll snap
-                    float mtw = menuTwPhase; // v0.6.55
-                    menuHeadCard.rotation = Quaternion.Euler(
-                        1.5f + 1.5f * Mathf.Abs(
-                            Mathf.Sin(mtw)), 180f,
-                        (Mathf.Sin(mtw)
-                            + 0.45f * Mathf.Sin(mtw * 2.7f))
-                            * 2.2f);
-                    // face light breathes in phase with her
-                    if (menuFaceLight != null)
-                        menuFaceLight.intensity = 75f
-                            + breath * 1.5f
-                            + Mathf.Sin(sp * 4.3f) * 0.6f;
-                }
+                // v0.6.129: player/camera/head/
+                // fog menu sway removed with the
+                // dead 3D menu scene (gated恒假
+                // since v0.6.120); the picture
+                // breathing scale below stays.
                 if (menuBgRt != null)
                 {
                     float bs = 1f + Mathf.Sin(sp * 0.5f)
@@ -13591,31 +12999,6 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                     menuBgRt.localScale =
                         new Vector3(bs, bs, 1f);
                 }
-                // v0.5.1 fog bands behind her head:
-                // very slow sideways drift + alpha
-                // breathing, menu/intro only (this
-                // block never runs in game)
-                if (menuSceneLive
-                    && menuFogRends != null)
-                    for (int i = 0;
-                        i < menuFogRends.Length; i++)
-                    {
-                        if (menuFogRends[i] == null)
-                            continue;
-                        float ph = menuFogPhase[i];
-                        var fp = menuFogRends[i]
-                            .transform.position;
-                        fp.x = menuFogBaseX[i]
-                            + Mathf.Sin(sp * 0.07f + ph)
-                            * 0.45f;
-                        menuFogRends[i].transform
-                            .position = fp;
-                        var fc = menuFogMats[i].color;
-                        fc.a = menuFogAlpha[i] * (0.82f
-                            + 0.18f * Mathf.Sin(
-                                sp * 0.11f + ph * 1.7f));
-                        menuFogMats[i].color = fc;
-                    }
             }
             if (state != State.Playing || paused) return;
 
