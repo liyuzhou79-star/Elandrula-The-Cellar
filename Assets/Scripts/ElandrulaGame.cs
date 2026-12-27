@@ -1572,7 +1572,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.136";
+        const string AppVersionFallback = "0.6.137";
         static string AppVersion()
         {
             string v = Application.version;
@@ -10029,6 +10029,16 @@ namespace Elandrula
             // keep running silent; Update
             // climbs them back next run.
             if (stepSrc != null) stepSrc.Stop();
+            // v0.6.137 audit: the encounter
+            // stinger (v0.6.60) was the last
+            // live source missing here. Pausing
+            // froze it mid-hit; FadeToMenu
+            // unfreezes event sources before
+            // ShowMenu, so the rest of the hit
+            // played out over the menu. Same
+            // family as the v0.6.47 heart/
+            // breath/step fix above.
+            if (stingerSrc != null) stingerSrc.Stop();
             if (heartSrc != null) heartSrc.volume = 0f;
             if (breathSrc != null)
                 breathSrc.volume = 0f;
@@ -15016,7 +15026,14 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 : Resources.Load<AudioClip>(
                     "Audio/intro-whoosh");
             AudioSource src = null;
-            if (whoosh != null)
+            // v0.6.137 audit: the intro whoosh
+            // missed the v0.6.135 silent
+            // one-shot gate; at sfxVol=0 it
+            // still decoded the 10s stereo
+            // clip at volume 0. The preload
+            // stays (door-air reuses the clip).
+            if (whoosh != null
+                && SilentOneShotAllowed(sfxVol))
             {
                 src = MakeSource(0.9f * sfxVol, false);
                 src.clip = whoosh;

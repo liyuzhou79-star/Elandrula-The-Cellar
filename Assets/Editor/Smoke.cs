@@ -3171,6 +3171,50 @@ namespace Elandrula.EditorTools
             {
                 puddleDeadOk = false;
             }
+            // v0.6.137: StopRetainedAudio must
+            // stop a playing stinger (pause ->
+            // menu unfreezes it first; it used
+            // to play out over the menu).
+            bool retainedStingerOk = false;
+            try
+            {
+                var gtR = typeof(
+                    Elandrula.ElandrulaGame);
+                var bfR = System.Reflection
+                    .BindingFlags.NonPublic
+                    | System.Reflection.BindingFlags
+                        .Instance;
+                var gameR = Object
+                    .FindFirstObjectByType<
+                        Elandrula.ElandrulaGame>();
+                var fR = gtR.GetField(
+                    "stingerSrc", bfR);
+                var stingR = gameR != null
+                    && fR != null
+                    ? fR.GetValue(gameR)
+                        as AudioSource : null;
+                bool wasPlaying = false;
+                if (stingR != null
+                    && stingR.clip != null)
+                {
+                    stingR.Play();
+                    wasPlaying = stingR.isPlaying;
+                    gtR.GetMethod(
+                        "StopRetainedAudio", bfR)
+                        .Invoke(gameR, null);
+                }
+                retainedStingerOk =
+                    stingR != null && wasPlaying
+                    && !stingR.isPlaying;
+                Debug.Log("[ElandrulaSmoke] "
+                    + "retainedStingerOk="
+                    + retainedStingerOk
+                    + " wasPlaying=" + wasPlaying);
+            }
+            catch
+            {
+                retainedStingerOk = false;
+            }
             bool player = GameObject.Find("Player") != null;
             // v0.6.95: she is inactive in the menu
             // by design (picture menu); Find
@@ -3271,6 +3315,7 @@ namespace Elandrula.EditorTools
                     && musicGateOk
                     && silentOneShotOk
                     && puddleDeadOk
+                    && retainedStingerOk
                     && shelfCount == 0
                     ? 0 : 2);
         }
