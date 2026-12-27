@@ -571,7 +571,22 @@ namespace Elandrula
                 // v0.6.150: no tap-set on a page
                 // another finger is scrolling
                 && !ScrollOwnedByOther(
-                    eventData.pointerId))
+                    eventData.pointerId)
+                // v0.6.153 audit: nor on a page
+                // still gliding from a second
+                // finger's fling (owner already
+                // freed, velocity alive); the
+                // value would land wherever the
+                // moving slider happened to be
+                // at lift-off. A normal tap
+                // zeroed velocity at press, so
+                // it is value-identical.
+                && !ElandrulaGame
+                    .SliderGlideBlocks(
+                        parentScroll != null
+                        ? parentScroll.velocity
+                            .magnitude
+                        : 0f))
                 SetFromPointer(eventData);
             base.OnPointerUp(eventData);
         }
@@ -637,7 +652,27 @@ namespace Elandrula
         {
             if (ElandrulaGame.ScrollBeginAccepted(
                     activePointer, pointerId))
+            {
                 activePointer = pointerId;
+                // v0.6.153 audit: claiming the
+                // owner did not kill inertia.
+                // One finger held on a slider
+                // while a second flung the
+                // SETTINGS page and lifted:
+                // the owner freed, the page
+                // kept gliding, and the held
+                // finger's horizontal drag
+                // claimed a moving page -- the
+                // slider rode the content and
+                // SetFromPointer read local x,
+                // so the volume drifted with
+                // the finger held still. A
+                // single-finger press already
+                // zeroes velocity via
+                // OnInitializePotentialDrag;
+                // the claim now does too.
+                velocity = Vector2.zero;
+            }
         }
         internal void ReleasePointer(int pointerId)
         {
@@ -921,6 +956,20 @@ namespace Elandrula
             if (mousePresent && hover)
                 return 2;
             return 0;
+        }
+        // v0.6.153 audit: is the page still
+        // gliding fast enough that a slider
+        // tap-set would land on a moving
+        // target (see ClaimPointer)? At or
+        // under 10 units/s the content is
+        // effectively still; NaN/infinity
+        // velocity blocks too. Internal so
+        // the slider shares the exact
+        // decision Smoke asserts.
+        internal static bool SliderGlideBlocks(
+            float velocityMagnitude)
+        {
+            return !(velocityMagnitude <= 10f);
         }
         internal static bool PointerOwnerGoneNow(
             int activePointer)
@@ -1881,7 +1930,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.152";
+        const string AppVersionFallback = "0.6.153";
         static string AppVersion()
         {
             string v = Application.version;

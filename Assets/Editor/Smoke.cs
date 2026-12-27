@@ -1721,6 +1721,7 @@ namespace Elandrula.EditorTools
             bool doorTierDeadOk = false; // v0.6.148
             bool counterDeadOk = false; // v0.6.151
             bool wordStaleOk = false; // v0.6.152
+            bool sliderGlideOk = false; // v0.6.153
             try
             {
                 var gtR = typeof(Elandrula.ElandrulaGame);
@@ -2058,6 +2059,26 @@ namespace Elandrula.EditorTools
                 Debug.Log("[ElandrulaSmoke] "
                     + "wordStaleOk="
                     + wordStaleOk);
+                // v0.6.153: slider glide-block
+                // verdict table (still/slow
+                // page tap-sets, gliding or
+                // damaged velocity blocks)
+                var mGlide = gtR.GetMethod(
+                    "SliderGlideBlocks", rbfS2);
+                bool SG(float v) =>
+                    mGlide != null
+                    && (bool)mGlide.Invoke(null,
+                        new object[] { v });
+                sliderGlideOk = mGlide != null
+                    && !SG(0f)
+                    && !SG(10f)
+                    && SG(10.1f)
+                    && SG(500f)
+                    && SG(float.NaN)
+                    && SG(float.PositiveInfinity);
+                Debug.Log("[ElandrulaSmoke] "
+                    + "sliderGlideOk="
+                    + sliderGlideOk);
                 // v0.6.148: prop templates are
                 // destroyed after their clones
                 // land. Group invariant, checked
@@ -2201,6 +2222,7 @@ namespace Elandrula.EditorTools
                 doorTierDeadOk = false;
                 counterDeadOk = false;
                 wordStaleOk = false;
+                sliderGlideOk = false;
             }
             // v0.6.106: slow sines ride one
             // wrapped phase (period 200pi; every
@@ -3821,6 +3843,7 @@ namespace Elandrula.EditorTools
                     && doorTierDeadOk
                     && counterDeadOk
                     && wordStaleOk
+                    && sliderGlideOk
                     && slowPhaseOk
                     && steadyTransformOk
                     && lockGuardOk
