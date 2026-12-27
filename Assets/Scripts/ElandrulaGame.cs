@@ -1714,7 +1714,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.147";
+        const string AppVersionFallback = "0.6.148";
         static string AppVersion()
         {
             string v = Application.version;
@@ -1769,8 +1769,12 @@ namespace Elandrula
             // v0.2.1 exit double door second leaf
             public Transform pivot2, knob2;
             public float vel, pitch = 1f, knobTurn;
-            // v0.1.9 door tiers + gap shadow + latch
-            public int tier; // 0 plank 1 dark old 2 iron
+            // v0.1.9 gap shadow + latch
+            // v0.6.148 audit: Door.tier was
+            // written at construction and
+            // never read (leaf material and
+            // knob size use MakeDoor's local
+            // tier); dead field removed.
             public bool horiz, latchPlayed;
             // v0.2.6 half-open air sway + knob return
             public float swayNext, swayT = -1f, swayDir = 1f;
@@ -3636,7 +3640,6 @@ namespace Elandrula
                 exit = exit,
                 locked = locked,
                 wasLocked = locked,
-                tier = tier,
                 horiz = horiz,
                 gapShadowMat = gapMat,
                 knob = knob.transform,
@@ -7275,6 +7278,33 @@ namespace Elandrula
             }
         }
 
+        // v0.6.148 audit: the nine prop
+        // templates (flashlight, two books,
+        // two keys, hook, exit frame and
+        // leaves) stayed inactive under the
+        // game root all session after their
+        // clones landed -- a whole dead
+        // GameObject/Transform/Renderer
+        // hierarchy each, never read again
+        // (every clone site is inside the
+        // one-shot LoadBookKeyModels; a
+        // restart reloads the scene and
+        // rebuilds them). v0.6.73 released
+        // the TextAsset and replaced
+        // materials but missed the template
+        // hierarchies. Destroy each group
+        // right after its last clone; the
+        // clones share the mesh/material/
+        // texture assets, which destroying
+        // the template hierarchy does not
+        // touch.
+        static void DestroyTemplate(
+            GameObject template)
+        {
+            if (template != null)
+                Destroy(template);
+        }
+
         // clone a template under a holder; scale and
         // centre are in template (model) space
         GameObject PlaceModelClone(GameObject template,
@@ -7415,6 +7445,7 @@ namespace Elandrula
                     }
                 }
             }
+            DestroyTemplate(flashTmpl);
             var bookEye = await LoadTemplateRaw(
                 "BookEye");
             if (this == null) return;
@@ -7455,6 +7486,10 @@ namespace Elandrula
                 if (fb != null)
                     fb.gameObject.SetActive(false);
             }
+            DestroyTemplate(bookEye);
+            DestroyTemplate(bookCross);
+            DestroyTemplate(keyOct);
+            DestroyTemplate(keyTre);
             // v0.6.65 wall hook at every key spot;
             // keys then hang in front of the hook
             // tip instead of flat on the wall
@@ -7480,6 +7515,7 @@ namespace Elandrula
                         PlaceKeyAt(i, lastKeyPreset);
                 }
             }
+            DestroyTemplate(hookT);
             // v0.6.76 user: shelf model removed
             // (not loaded, not placed); books
             // stay on the floor in room corners.
@@ -7575,6 +7611,9 @@ namespace Elandrula
                     Destroy(holder);
                 }
             }
+            DestroyTemplate(exitFrame);
+            DestroyTemplate(exitL);
+            DestroyTemplate(exitR);
         }
 
         static Bounds BoundsOf(GameObject go)

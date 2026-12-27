@@ -1715,6 +1715,8 @@ namespace Elandrula.EditorTools
             bool titleDeadOk = false; // v0.6.145
             bool encounterWriteOk = false; // v0.6.146
             bool hideClickOk = false; // v0.6.147
+            bool templateOk = false; // v0.6.148
+            bool doorTierDeadOk = false; // v0.6.148
             try
             {
                 var gtR = typeof(Elandrula.ElandrulaGame);
@@ -1969,6 +1971,90 @@ namespace Elandrula.EditorTools
                     && HS(0) && HS(1) && HS(-1);
                 Debug.Log("[ElandrulaSmoke] "
                     + "hideClickOk=" + hideClickOk);
+                // v0.6.148: prop templates are
+                // destroyed after their clones
+                // land. Group invariant, checked
+                // at a frame boundary: if any
+                // clone of a group exists, no
+                // template root of that group
+                // may still exist (placement and
+                // destroy are one synchronous
+                // block per group). Groups whose
+                // async load has not landed yet
+                // pass without a verdict; the
+                // log line shows what landed.
+                var tmplNames = new[]
+                {
+                    "FlashlightTemplate",
+                    "BookEyeTemplate",
+                    "BookCrossTemplate",
+                    "KeyOctTemplate",
+                    "KeyTreTemplate",
+                    "HookTemplate",
+                    "ExitFrameTemplate",
+                    "ExitLeafLTemplate",
+                    "ExitLeafRTemplate",
+                };
+                var tmplGroup = new[]
+                    { 0, 1, 1, 1, 1, 2, 3, 3, 3 };
+                var tmplAlive = new bool[4];
+                var cloneAlive = new bool[4];
+                foreach (var goT in Object
+                    .FindObjectsByType<GameObject>(
+                        FindObjectsInactive.Include,
+                        FindObjectsSortMode.None))
+                {
+                    for (int i = 0;
+                        i < tmplNames.Length; i++)
+                    {
+                        if (goT.name == tmplNames[i])
+                            tmplAlive[tmplGroup[i]]
+                                = true;
+                        else if (goT.name
+                            == tmplNames[i]
+                                + "(Clone)")
+                            cloneAlive[tmplGroup[i]]
+                                = true;
+                    }
+                }
+                templateOk = true;
+                for (int g = 0; g < 4; g++)
+                    if (cloneAlive[g]
+                        && tmplAlive[g])
+                        templateOk = false;
+                Debug.Log("[ElandrulaSmoke] "
+                    + "templateOk=" + templateOk
+                    + " clones="
+                    + (cloneAlive[0] ? "F" : "-")
+                    + (cloneAlive[1] ? "B" : "-")
+                    + (cloneAlive[2] ? "H" : "-")
+                    + (cloneAlive[3] ? "E" : "-")
+                    + " templates="
+                    + (tmplAlive[0] ? "F" : "-")
+                    + (tmplAlive[1] ? "B" : "-")
+                    + (tmplAlive[2] ? "H" : "-")
+                    + (tmplAlive[3] ? "E" : "-"));
+                // v0.6.148: Door.tier dead field
+                // stays gone; the live Door
+                // fields beside it stay.
+                var doorT = gtR.GetNestedType(
+                    "Door",
+                    System.Reflection.BindingFlags
+                        .NonPublic);
+                var bfD = System.Reflection
+                    .BindingFlags.Public
+                    | System.Reflection.BindingFlags
+                        .Instance;
+                doorTierDeadOk = doorT != null
+                    && doorT.GetField("tier", bfD)
+                        == null
+                    && doorT.GetField("horiz", bfD)
+                        != null
+                    && doorT.GetField("pivot", bfD)
+                        != null;
+                Debug.Log("[ElandrulaSmoke] "
+                    + "doorTierDeadOk="
+                    + doorTierDeadOk);
             }
             catch
             {
@@ -1981,6 +2067,8 @@ namespace Elandrula.EditorTools
                 titleDeadOk = false;
                 encounterWriteOk = false;
                 hideClickOk = false;
+                templateOk = false;
+                doorTierDeadOk = false;
             }
             // v0.6.106: slow sines ride one
             // wrapped phase (period 200pi; every
@@ -3595,6 +3683,8 @@ namespace Elandrula.EditorTools
                     && titleDeadOk
                     && encounterWriteOk
                     && hideClickOk
+                    && templateOk
+                    && doorTierDeadOk
                     && slowPhaseOk
                     && steadyTransformOk
                     && lockGuardOk
