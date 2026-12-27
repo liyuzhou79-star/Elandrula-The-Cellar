@@ -1538,7 +1538,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.132";
+        const string AppVersionFallback = "0.6.133";
         static string AppVersion()
         {
             string v = Application.version;
@@ -1569,7 +1569,11 @@ namespace Elandrula
         // only (pause is instant solid
         // black, no fade); field removed,
         // the component itself stays.
-        bool pauseTransition, restartTransition;
+        // v0.6.133 audit: pauseTransition
+        // removed (pause instant since
+        // v0.6.33, field only ever false,
+        // back-key guard always false)
+        bool restartTransition;
         int deposited;
         const int BooksTotal = 8; // user 00:57: 8 books
 
@@ -1768,7 +1772,9 @@ namespace Elandrula
         // under Fallback and hide only when the
         // model really lands. Lens disc stays.
         Transform heldLensT;
-        bool flashModelLoaded;
+        // v0.6.133 audit: flashModelLoaded
+        // removed (write-only since
+        // v0.6.130, read nowhere)
         Vector2 flashSway, flashSwayVel;
         // v0.2.9 fake volumetric beam cone + door
         // spill: single additive cone, raycast-truncated
@@ -7258,7 +7264,6 @@ namespace Elandrula
                                         lensDia, 0.004f,
                                         lensDia);
                             }
-                            flashModelLoaded = true;
                         }
                     }
                 }
@@ -10108,7 +10113,6 @@ namespace Elandrula
             // must refresh distance culling now,
             // not up to 0.5s later
             nextCullAt = 0f;
-            pauseTransition = false;
             if (!keepTransition)
                 restartTransition = false;
             // v0.3.0 audit: explicit state (Start
@@ -10210,7 +10214,6 @@ namespace Elandrula
             // v0.3.0 audit: no pause residue into game
             paused = false;
             ClearTouchState(false); // v0.6.20
-            pauseTransition = false;
             Time.timeScale = 1f;
             if (pauseRoot != null) pauseRoot.SetActive(false);
             if (settingsRoot != null)
@@ -10507,7 +10510,6 @@ namespace Elandrula
             if (blackFade != null)
                 blackFade.color = Color.black;
             paused = false;
-            pauseTransition = false;
             Time.timeScale = 1f;
             SetEventSourcesPaused(false);
             if (pauseRoot != null)
@@ -10542,7 +10544,7 @@ namespace Elandrula
         {
             if (!Input.GetKeyDown(KeyCode.Escape)) return;
             if (state == State.Intro || startingGame
-                || restartTransition || pauseTransition)
+                || restartTransition)
                 return;
             // v0.6.53 audit: settingsRoot is built
             // after helpRoot and stacks on top, so
@@ -10617,7 +10619,6 @@ namespace Elandrula
                         false, state == State.Playing);
                 SetEventSourcesPaused(false);
             }
-            pauseTransition = false;
         }
 
         void SetEventSourcesPaused(bool pause)

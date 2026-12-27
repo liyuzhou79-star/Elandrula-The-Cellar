@@ -2884,7 +2884,7 @@ namespace Elandrula.EditorTools
                         bfF) == null
                     && gtF.GetField(
                         "flashModelLoaded",
-                        bfF) != null
+                        bfF) == null
                     && heldF != null
                     && heldF.transform.Find("Model")
                         != null
@@ -3031,6 +3031,36 @@ namespace Elandrula.EditorTools
             {
                 silentLoopOk = false;
             }
+            // v0.6.133: dead fields stay gone
+            // (pauseTransition only ever false,
+            // flashModelLoaded write-only);
+            // restartTransition is live and
+            // must remain.
+            bool deadFieldOk = false;
+            try
+            {
+                var gtD = typeof(
+                    Elandrula.ElandrulaGame);
+                var bfD = System.Reflection
+                    .BindingFlags.NonPublic
+                    | System.Reflection.BindingFlags
+                        .Instance;
+                deadFieldOk =
+                    gtD.GetField("pauseTransition",
+                        bfD) == null
+                    && gtD.GetField(
+                        "flashModelLoaded",
+                        bfD) == null
+                    && gtD.GetField(
+                        "restartTransition",
+                        bfD) != null;
+                Debug.Log("[ElandrulaSmoke] "
+                    + "deadFieldOk=" + deadFieldOk);
+            }
+            catch
+            {
+                deadFieldOk = false;
+            }
             bool player = GameObject.Find("Player") != null;
             // v0.6.95: she is inactive in the menu
             // by design (picture menu); Find
@@ -3127,6 +3157,7 @@ namespace Elandrula.EditorTools
                     && flashModelOk
                     && lensDiaOk
                     && silentLoopOk
+                    && deadFieldOk
                     && shelfCount == 0
                     ? 0 : 2);
         }
