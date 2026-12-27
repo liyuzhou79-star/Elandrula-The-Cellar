@@ -1713,6 +1713,7 @@ namespace Elandrula.EditorTools
             bool spaceCacheOk = false; // v0.6.143
             bool veinWriteOk = false; // v0.6.144
             bool titleDeadOk = false; // v0.6.145
+            bool encounterWriteOk = false; // v0.6.146
             try
             {
                 var gtR = typeof(Elandrula.ElandrulaGame);
@@ -1909,6 +1910,52 @@ namespace Elandrula.EditorTools
                         rbfI) != null;
                 Debug.Log("[ElandrulaSmoke] "
                     + "titleDeadOk=" + titleDeadOk);
+                // v0.6.146: encounter steady-state
+                // write helpers, value tables
+                var rbfS2 = System.Reflection
+                    .BindingFlags.NonPublic
+                    | System.Reflection.BindingFlags
+                        .Static;
+                var mPitch = gtR.GetMethod(
+                    "ScreamFadePitch", rbfS2);
+                var mVol = gtR.GetMethod(
+                    "ScreamFadeVolume", rbfS2);
+                var mSize = gtR.GetMethod(
+                    "VeinSize", rbfS2);
+                float FP(float fk) => mPitch != null
+                    ? (float)mPitch.Invoke(null,
+                        new object[] { fk }) : -9f;
+                float FV(float v, float fk) =>
+                    mVol != null
+                    ? (float)mVol.Invoke(null,
+                        new object[] { v, fk }) : -9f;
+                Vector2 VS(int i, float c) =>
+                    mSize != null
+                    ? (Vector2)mSize.Invoke(null,
+                        new object[] { i, c })
+                    : Vector2.zero;
+                encounterWriteOk = mPitch != null
+                    && mVol != null && mSize != null
+                    && FP(0f) == 1f
+                    && Mathf.Abs(FP(1f) - 0.55f)
+                        < 0.0001f
+                    && Mathf.Abs(FP(0.5f) - 0.775f)
+                        < 0.0001f
+                    && FV(0.8f, 0f) == 0.8f
+                    && FV(0.8f, 1f) == 0f
+                    && Mathf.Abs(FV(0.8f, 0.25f)
+                        - 0.6f) < 0.0001f
+                    && VS(0, 0f) == new Vector2(
+                        820f, 600f)
+                    && VS(7, 0f) == new Vector2(
+                        900f, 520f)
+                    && VS(0, 1f) == new Vector2(
+                        820f * 1.4f, 600f * 1.4f)
+                    && VS(4, 0.5f) == new Vector2(
+                        900f * 1.2f, 520f * 1.2f);
+                Debug.Log("[ElandrulaSmoke] "
+                    + "encounterWriteOk="
+                    + encounterWriteOk);
             }
             catch
             {
@@ -1919,6 +1966,7 @@ namespace Elandrula.EditorTools
                 spaceCacheOk = false;
                 veinWriteOk = false;
                 titleDeadOk = false;
+                encounterWriteOk = false;
             }
             // v0.6.106: slow sines ride one
             // wrapped phase (period 200pi; every
@@ -3531,6 +3579,7 @@ namespace Elandrula.EditorTools
                     && spaceCacheOk
                     && veinWriteOk
                     && titleDeadOk
+                    && encounterWriteOk
                     && slowPhaseOk
                     && steadyTransformOk
                     && lockGuardOk

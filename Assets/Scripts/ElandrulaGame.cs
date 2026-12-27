@@ -921,6 +921,42 @@ namespace Elandrula
             return new Color(0.72f, 0.03f, 0.03f,
                 0.92f * Mathf.Max(0f, k));
         }
+        // v0.6.146 audit: encounter steady-state
+        // writes. The escape scream fade wrote
+        // pitch/volume unconditionally in the
+        // main Update -- pausing right after an
+        // escape froze dt at 0 and fk2 with it,
+        // so the same pitch/volume were
+        // rewritten at 144Hz for the whole
+        // pause (source paused, inaudible), the
+        // twin of the v0.6.144 vein colour.
+        // Her facing, the scream source spot
+        // and the vein image sizes were likewise
+        // written every encounter frame even
+        // when the player stood still, the
+        // glide had ended and the stare (hence
+        // creep/size) was frozen through the
+        // forced lock and side-timer stretch.
+        // Values factored out identical; every
+        // writer now compares against the live
+        // value, so a moving/fading/staring
+        // frame writes exactly as before.
+        static float ScreamFadePitch(float fk)
+        {
+            return Mathf.Lerp(1f, 0.55f, fk);
+        }
+        static float ScreamFadeVolume(
+            float sfxVol, float fk)
+        {
+            return sfxVol * (1f - fk);
+        }
+        static Vector2 VeinSize(int i, float creep)
+        {
+            float w0 = i < 4 ? 820f : 900f;
+            float h0 = i < 4 ? 600f : 520f;
+            float g = 1f + creep * 0.4f;
+            return new Vector2(w0 * g, h0 * g);
+        }
         static bool ActiveNeedsWrite(bool cur,
             bool next)
         {
@@ -1639,7 +1675,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.145";
+        const string AppVersionFallback = "0.6.146";
         static string AppVersion()
         {
             string v = Application.version;
@@ -11602,11 +11638,20 @@ namespace Elandrula
             {
                 lbFade += Mathf.Min(dt, 0.1f);
                 float fk2 = Mathf.Clamp01(lbFade / 1.4f);
-                screamSrc.pitch =
-                    Mathf.Lerp(1f, 0.55f, fk2);
+                // v0.6.146: change-only (paused
+                // dt=0 froze fk2, same pitch and
+                // volume rewritten all pause)
+                float fadePitch =
+                    ScreamFadePitch(fk2);
+                if (ValueNeedsWrite(
+                        screamSrc.pitch, fadePitch))
+                    screamSrc.pitch = fadePitch;
                 screamGainK = 1f - fk2; // v0.6.57
-                screamSrc.volume =
-                    sfxVol * screamGainK;
+                float fadeVol = ScreamFadeVolume(
+                    sfxVol, fk2);
+                if (ValueNeedsWrite(
+                        screamSrc.volume, fadeVol))
+                    screamSrc.volume = fadeVol;
                 if (fk2 >= 1f)
                 { screamSrc.Stop(); lbFade = -1f; }
             }
@@ -14102,8 +14147,17 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             Vector3 p = playerT.position;
             Vector3 toP = p - ghostT.position; toP.y = 0f;
             if (toP.sqrMagnitude > 0.01f)
-                ghostT.rotation = Quaternion.LookRotation(
-                    toP.normalized, Vector3.up);
+            {
+                // v0.6.146: change-only (standing
+                // still after the glide the facing
+                // is constant, was dirtied 144Hz)
+                var ghostRotNext =
+                    Quaternion.LookRotation(
+                        toP.normalized, Vector3.up);
+                if (QuatNeedsWrite(
+                        ghostT.rotation, ghostRotNext))
+                    ghostT.rotation = ghostRotNext;
+            }
             // v0.6.38 user: gen-1 head twitch, not a
             // dead static tilt. Head snaps left/right
             // ~2Hz with a sharp waveform, leans
@@ -14170,7 +14224,13 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             // and player movement then split the
             // voice from the face. Follow while seen
             // (escape fade tail stays where she was).
-            if (lbSeen && screamSrc != null)
+            // v0.6.146: change-only (face is
+            // constant once the glide ends;
+            // player movement never moves it)
+            if (lbSeen && screamSrc != null
+                && VecNeedsWrite(
+                    screamSrc.transform.position,
+                    face))
                 screamSrc.transform.position = face;
             Vector3 toG = face - camT.position;
             float ang = Vector3.Angle(camT.forward, toG);
@@ -14379,13 +14439,24 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 {
                     var img = veinImgs[i];
                     if (img == null) continue;
-                    img.color = new Color(0.72f, 0.03f,
-                        0.03f, 0.92f * pulse);
-                    float w0 = i < 4 ? 820f : 900f;
-                    float h0 = i < 4 ? 600f : 520f;
-                    float g = 1f + creep * 0.4f;
-                    img.rectTransform.sizeDelta =
-                        new Vector2(w0 * g, h0 * g);
+                    // v0.6.146: change-only (size
+                    // follows creep/stare only, so
+                    // it is constant through the
+                    // forced lock and side timer;
+                    // colour pulse still writes
+                    // every frame it changes)
+                    var veinColNext = new Color(
+                        0.72f, 0.03f, 0.03f,
+                        0.92f * pulse);
+                    if (ColorNeedsWrite(
+                            img.color, veinColNext))
+                        img.color = veinColNext;
+                    var veinSizeNext =
+                        VeinSize(i, creep);
+                    if (img.rectTransform.sizeDelta
+                            != veinSizeNext)
+                        img.rectTransform.sizeDelta =
+                            veinSizeNext;
                 }
             }
             if (!lbSeen && ProximityEnds(dist, los))
