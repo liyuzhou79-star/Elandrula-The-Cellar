@@ -1930,7 +1930,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.154";
+        const string AppVersionFallback = "0.6.155";
         static string AppVersion()
         {
             string v = Application.version;
@@ -2934,10 +2934,18 @@ namespace Elandrula
                     preload[i].LoadAudioData();
             // music stays silent through the intro,
             // exactly as before (intro end unpauses)
-            if (state == State.Intro && musicSrc != null
-                && musicSrc.isPlaying)
+            // v0.6.155 audit: the source is no
+            // longer Play()ed at build (see
+            // BuildAudio), so isPlaying is false
+            // here; the hold must still be set or
+            // GateMusicLoop would start the bed
+            // over the intro tail. ResumeIntroMusic
+            // UnPause on a stopped source is a
+            // no-op, then the gate starts it.
+            if (state == State.Intro && musicSrc != null)
             {
-                musicSrc.Pause();
+                if (musicSrc.isPlaying)
+                    musicSrc.Pause();
                 bootMusicPaused = true;
             }
             yield return null;
@@ -8414,7 +8422,19 @@ namespace Elandrula
             musicSrc = MakeSource(0.18f * musicVol, true);
             musicSrc.clip = Resources.Load<AudioClip>(
                 "Audio/music-demonic");
-            if (musicSrc.clip != null) musicSrc.Play();
+            // v0.6.155 audit: no build-time Play
+            // for the live loops (music here,
+            // door creak / breath / heartbeat
+            // below). The v0.6.132/134 silent
+            // gates only run in Update, which
+            // idles until bootDone, so a build
+            // Play decoded silence (creak/breath/
+            // heart at volume 0, music at slider
+            // 0) through preload + the async
+            // unload. GateMusicLoop /
+            // GateSilentLoop start each source on
+            // the first frame its target is > 0,
+            // volume curve unchanged.
             // v0.2.8 low layer: same track an octave
             // down through a 220Hz low-pass, only the
             // rumble bed remains; volume follows depth
@@ -8452,7 +8472,7 @@ namespace Elandrula
             doorCreakLP = doorCreakSrc.gameObject
                 .AddComponent<AudioLowPassFilter>();
             doorCreakLP.cutoffFrequency = 16000f;
-            if (creakClip != null) doorCreakSrc.Play();
+            // v0.6.155: gate starts it (above)
             var so = new GameObject("Scream");
             so.transform.SetParent(transform, false);
             screamSrc = so.AddComponent<AudioSource>();
@@ -8553,7 +8573,7 @@ namespace Elandrula
             breathLP = breathSrc.gameObject
                 .AddComponent<AudioLowPassFilter>();
             breathLP.cutoffFrequency = 700f;
-            if (breathSrc.clip != null) breathSrc.Play();
+            // v0.6.155: gate starts it (above)
             // v0.6.60 lock-on stinger source (2D,
             // separate from the scream source)
             stingerSrc = MakeSource(0.9f * sfxVol, false);
@@ -8563,7 +8583,7 @@ namespace Elandrula
             // driven by stare time in Update
             heartSrc = MakeSource(0f, true);
             heartSrc.clip = heartClip;
-            if (heartClip != null) heartSrc.Play();
+            // v0.6.155: gate starts it (above)
             // v0.3.2 body cloth: wood-creak clip pitched
             // up through a low-pass reads as fabric;
             // one-shot per step / fast head turn, kept
@@ -15223,7 +15243,19 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
             if (IntroMusicShouldResume(
                     bootMusicPaused, musicWas)
                 && musicSrc != null)
+            {
+                // v0.6.155 audit: the bed is no
+                // longer Play()ed at build, so
+                // UnPause alone leaves it stopped
+                // until the gate's next frame;
+                // start it here (slider 0 stays
+                // silent, the gate owns stopping)
                 musicSrc.UnPause();
+                if (!musicSrc.isPlaying
+                    && musicSrc.clip != null
+                    && musicVol > 0f)
+                    musicSrc.Play();
+            }
             bootMusicPaused = false;
         }
 

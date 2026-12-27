@@ -1723,6 +1723,7 @@ namespace Elandrula.EditorTools
             bool wordStaleOk = false; // v0.6.152
             bool sliderGlideOk = false; // v0.6.153
             bool pipeDeadOk = false; // v0.6.154
+            bool bootLoopOk = false; // v0.6.155
             try
             {
                 var gtR = typeof(Elandrula.ElandrulaGame);
@@ -2105,6 +2106,62 @@ namespace Elandrula.EditorTools
                         bfPipe) != null;
                 Debug.Log("[ElandrulaSmoke] "
                     + "pipeDeadOk=" + pipeDeadOk);
+                // v0.6.155: live loops are not
+                // Play()ed at build (the silent
+                // gates own start/stop, and they
+                // only run after bootDone); the
+                // gate functions stay, and in the
+                // menu the music bed is playing
+                // while creak/breath/heart rest.
+                string bootSrc = System.IO.File
+                    .ReadAllText(
+                        Application.dataPath
+                        + "/Scripts/"
+                        + "ElandrulaGame.cs");
+                var bfBoot = System.Reflection
+                    .BindingFlags.NonPublic
+                    | System.Reflection.BindingFlags
+                        .Instance;
+                AudioSource BootSrc(string n)
+                {
+                    var f = gtR.GetField(n, bfBoot);
+                    return gameR != null && f != null
+                        ? f.GetValue(gameR)
+                            as AudioSource : null;
+                }
+                var musicB = BootSrc("musicSrc");
+                var fHold = gtR.GetField(
+                    "bootMusicPaused", bfBoot);
+                bool introHold = gameR != null
+                    && fHold != null
+                    && (bool)fHold.GetValue(gameR);
+                var creakB = BootSrc("doorCreakSrc");
+                var breathB = BootSrc("breathSrc");
+                var heartB = BootSrc("heartSrc");
+                bootLoopOk =
+                    !bootSrc.Contains(
+                        "if (musicSrc.clip != null)"
+                        + " musicSrc.Play();")
+                    && !bootSrc.Contains(
+                        "doorCreakSrc.Play()")
+                    && !bootSrc.Contains(
+                        "breathSrc.Play()")
+                    && !bootSrc.Contains(
+                        "heartSrc.Play()")
+                    && bootSrc.Contains(
+                        "GateMusicLoop(musicTarget)")
+                    && bootSrc.Contains(
+                        "GateSilentLoop(doorCreakSrc")
+                    && musicB != null
+                    && (musicB.isPlaying || introHold)
+                    && creakB != null
+                    && !creakB.isPlaying
+                    && breathB != null
+                    && !breathB.isPlaying
+                    && heartB != null
+                    && !heartB.isPlaying;
+                Debug.Log("[ElandrulaSmoke] "
+                    + "bootLoopOk=" + bootLoopOk);
                 // v0.6.148: prop templates are
                 // destroyed after their clones
                 // land. Group invariant, checked
@@ -3868,6 +3925,7 @@ namespace Elandrula.EditorTools
                     && wordStaleOk
                     && sliderGlideOk
                     && pipeDeadOk
+                    && bootLoopOk
                     && slowPhaseOk
                     && steadyTransformOk
                     && lockGuardOk
