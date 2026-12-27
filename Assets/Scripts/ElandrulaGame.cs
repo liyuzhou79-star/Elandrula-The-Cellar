@@ -1956,6 +1956,29 @@ namespace Elandrula
             if (leftSide) return joyFree ? 0 : 2;
             return lookFree ? 1 : 2;
         }
+        // v0.6.158 audit: Quit got a transition
+        // guard in v0.6.56 (the menu layer stays
+        // up through the PLAY fade-out and the
+        // back-to-menu fade-in, and the black
+        // sheet has raycastTarget=false, so it
+        // never blocks taps), but HELP /
+        // SETTINGS / the menu ghost toggle on
+        // the same layer did not. A blind tap
+        // on the ghost corner during either
+        // fade toggled her and persisted it;
+        // HELP/SETTINGS tapped during the
+        // back-to-menu fade-in opened and
+        // stayed open over the menu (only the
+        // PLAY fade-out half was ever hidden
+        // by StartGameNow). All four menu
+        // callbacks share the one verdict;
+        // the pause/settings ghost toggles are
+        // visible operations and stay unguarded.
+        static bool MenuTapAllowed(bool starting,
+            bool restarting)
+        {
+            return !starting && !restarting;
+        }
         // v0.6.86 audit: a joystick finger
         // that began during the PLAY fade /
         // focus loss and was adopted in game
@@ -2009,7 +2032,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.157";
+        const string AppVersionFallback = "0.6.158";
         static string AppVersion()
         {
             string v = Application.version;
@@ -10044,16 +10067,25 @@ namespace Elandrula
                      : new Vector2(0.78f, 0.50f),
                 Vector2.zero,
                 new Vector2(480f, 210f), 110, -16f, handFont,
-                () => { helpRoot.SetActive(true);
-                    ResetScroll(helpScrollRect); },
+                () => { if (MenuTapAllowed(
+                            startingGame,
+                            restartTransition))
+                        { helpRoot.SetActive(true);
+                          ResetScroll(
+                              helpScrollRect); } },
                 onBg); // v0.6.91 span
             MakeWordButton(menuBtnParent, "SETTINGS",
                 onBg ? new Vector2(0.869f, 0.330f)
                      : new Vector2(0.78f, 0.33f),
                 Vector2.zero,
                 new Vector2(620f, 170f), 84, -10f, handFont,
-                () => { settingsRoot.SetActive(true);
-                    ResetScroll(settingsScrollRect); },
+                () => { if (MenuTapAllowed(
+                            startingGame,
+                            restartTransition))
+                        { settingsRoot
+                              .SetActive(true);
+                          ResetScroll(
+                              settingsScrollRect); } },
                 onBg); // v0.6.91 span
             MakeWordButton(menuBtnParent, "Quit",
                 onBg ? new Vector2(0.081f, 0.120f)
@@ -10066,8 +10098,9 @@ namespace Elandrula
                 // the back-to-menu fade-in) quit the
                 // app mid-transition. Same guard as
                 // back key / PLAY.
-                () => { if (!startingGame
-                        && !restartTransition)
+                () => { if (MenuTapAllowed(
+                        startingGame,
+                        restartTransition))
                     {
                         // v0.6.74 audit: quitting
                         // inside the 0.5s debounce
@@ -10100,7 +10133,13 @@ namespace Elandrula
             var menuGhostBtn = MakeButton(menuRoot.transform,
                 ghostEnabled ? "她：开" : "她：关（测试）",
                 new Vector2(0.97f, 0.095f), new Vector2(-150f, 0f),
-                new Vector2(340f, 64f), 34, ToggleGhost);
+                new Vector2(340f, 64f), 34,
+                // v0.6.158: same transition guard
+                // as Quit (see MenuTapAllowed)
+                () => { if (MenuTapAllowed(
+                            startingGame,
+                            restartTransition))
+                        ToggleGhost(); });
             menuGhostLabel =
                 menuGhostBtn.GetComponentInChildren<Text>();
             if (cnFont != null) menuGhostLabel.font = cnFont;

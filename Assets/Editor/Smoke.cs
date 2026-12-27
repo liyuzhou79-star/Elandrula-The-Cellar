@@ -1726,6 +1726,7 @@ namespace Elandrula.EditorTools
             bool bootLoopOk = false; // v0.6.155
             bool sliderPageMovedOk = false; // v0.6.156
             bool fallbackDeadOk = false; // v0.6.157
+            bool menuTapOk = false; // v0.6.158
             try
             {
                 var gtR = typeof(Elandrula.ElandrulaGame);
@@ -2202,6 +2203,34 @@ namespace Elandrula.EditorTools
                     && !heartB.isPlaying;
                 Debug.Log("[ElandrulaSmoke] "
                     + "bootLoopOk=" + bootLoopOk);
+                // v0.6.158: menu taps are dead
+                // during the PLAY fade-out and
+                // the back-to-menu fade-in (see
+                // MenuTapAllowed); decision
+                // table plus all four menu
+                // callbacks guarded in source.
+                var mTap = gtR.GetMethod(
+                    "MenuTapAllowed",
+                    System.Reflection.BindingFlags
+                        .NonPublic
+                    | System.Reflection.BindingFlags
+                        .Static);
+                bool MT(bool a, bool b) =>
+                    mTap != null
+                    && (bool)mTap.Invoke(null,
+                        new object[] { a, b });
+                int tapGuards = bootSrc.Split(
+                    new[] { "startingGame," },
+                    System.StringSplitOptions
+                        .None).Length - 1;
+                menuTapOk = mTap != null
+                    && MT(false, false)
+                    && !MT(true, false)
+                    && !MT(false, true)
+                    && !MT(true, true)
+                    && tapGuards >= 4;
+                Debug.Log("[ElandrulaSmoke] "
+                    + "menuTapOk=" + menuTapOk);
                 // v0.6.148: prop templates are
                 // destroyed after their clones
                 // land. Group invariant, checked
@@ -2425,6 +2454,7 @@ namespace Elandrula.EditorTools
                 pipeDeadOk = false;
                 sliderPageMovedOk = false;
                 fallbackDeadOk = false;
+                menuTapOk = false;
             }
             // v0.6.106: slow sines ride one
             // wrapped phase (period 200pi; every
@@ -4048,6 +4078,7 @@ namespace Elandrula.EditorTools
                     && bootLoopOk
                     && sliderPageMovedOk
                     && fallbackDeadOk
+                    && menuTapOk
                     && slowPhaseOk
                     && steadyTransformOk
                     && lockGuardOk
