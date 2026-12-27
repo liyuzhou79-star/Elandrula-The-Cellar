@@ -1358,7 +1358,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.111";
+        const string AppVersionFallback = "0.6.112";
         static string AppVersion()
         {
             string v = Application.version;
@@ -11082,6 +11082,24 @@ namespace Elandrula
             return occ > 0;
         }
 
+        // v0.6.112 audit: RefreshInteract ran
+        // the full occlusion scan (every wall
+        // segment + 29 door leaves) for every
+        // admitted door, then computed the pick
+        // score and threw the losers away. At a
+        // junction 2-3 doors are admitted at
+        // once, so the doors that could not win
+        // paid the whole geometry scan every
+        // frame at 144Hz. Score first; only a
+        // door that can still win earns the
+        // occlusion check. Admission, score
+        // formula and tie handling unchanged.
+        static bool ScoreCanWin(float score,
+            float bestScore)
+        {
+            return score < bestScore;
+        }
+
         // v0.6.92 audit: closest point on the XZ
         // segment a->b to point q (pickup sweep)
         static Vector3 SegmentClosestXZ(Vector3 a,
@@ -11110,6 +11128,14 @@ namespace Elandrula
             float bestScore = float.MaxValue;
             foreach (var d in doors)
             {
+                // v0.6.112: squared-distance coarse
+                // gate (wider than the 2.65 hold
+                // admission, exact check below
+                // unchanged) so far doors skip the
+                // per-frame sqrt
+                Vector3 toD = d.pos - p;
+                if (toD.sqrMagnitude > 2.66f * 2.66f)
+                    continue;
                 float dist = Vector3.Distance(p, d.pos);
                 // v0.2.6 hysteresis: the current prompt
                 // door holds a little farther / wider so
@@ -11130,12 +11156,6 @@ namespace Elandrula
                 float ang = Vector3.Angle(fwd, to);
                 if (dist > 1.1f
                     && ang > (hold ? 68f : 55f)) continue;
-                // v0.2.6 never prompt through a wall or
-                // another closed door (geometry check
-                // shared with sound occlusion)
-                if (DoorPromptOccluded(
-                        OcclusionCount(d.pos, d)))
-                    continue; // v0.6.108 own leaf
                 // v0.6.92 audit: picking purely by
                 // centre distance let a door at the
                 // edge of view (2.1m / 54deg) steal
@@ -11148,7 +11168,17 @@ namespace Elandrula
                 // and a lone door is picked as before.
                 float score = DoorPickScore(dist, ang,
                     hold);
-                if (score >= bestScore) continue;
+                // v0.6.112: occlusion scan only for
+                // a door that can still win (see
+                // ScoreCanWin)
+                if (!ScoreCanWin(score, bestScore))
+                    continue;
+                // v0.2.6 never prompt through a wall or
+                // another closed door (geometry check
+                // shared with sound occlusion)
+                if (DoorPromptOccluded(
+                        OcclusionCount(d.pos, d)))
+                    continue; // v0.6.108 own leaf
                 bestScore = score;
                 nearDoor = d;
                 nearExit = d.exit;
@@ -11860,8 +11890,17 @@ namespace Elandrula
                 {
                     float angVel = Mathf.Abs(
                         d.angle - prevAngle) / dt;
-                    float pd = Vector3.Distance(
-                        playerT.position, d.pos);
+                    // v0.6.112: squared coarse gate
+                    // before the exact Distance, so
+                    // 29 doors do not sqrt every
+                    // frame just for the 7m check
+                    Vector3 toDoor = d.pos
+                        - playerT.position;
+                    float pd = toDoor.sqrMagnitude
+                            < 7.01f * 7.01f
+                        ? Vector3.Distance(
+                            playerT.position, d.pos)
+                        : 99f;
                     if (pd < 7f && angVel > creakVel)
                     {
                         creakVel = angVel;

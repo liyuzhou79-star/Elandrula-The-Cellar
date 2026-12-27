@@ -2078,6 +2078,39 @@ namespace Elandrula.EditorTools
             {
                 pointerOwnerOk = false;
             }
+            // v0.6.112: only a door whose pick
+            // score can still win earns the full
+            // occlusion scan; ties and losers are
+            // skipped, the first admitted door
+            // (against MaxValue) always scans.
+            bool promptScanOk = false;
+            try
+            {
+                var gtS = typeof(Elandrula.ElandrulaGame);
+                var mWin = gtS.GetMethod(
+                    "ScoreCanWin",
+                    System.Reflection.BindingFlags
+                        .NonPublic
+                    | System.Reflection.BindingFlags
+                        .Static);
+                bool W(float sc, float best) =>
+                    mWin != null && (bool)mWin.Invoke(
+                        null, new object[]
+                            { sc, best });
+                promptScanOk = mWin != null
+                    && W(1.5f, float.MaxValue)
+                    && W(1.5f, 2.0f)
+                    && !W(2.0f, 2.0f)
+                    && !W(2.5f, 2.0f)
+                    && W(0f, 0.15f);
+                Debug.Log("[ElandrulaSmoke] "
+                    + "promptScanOk="
+                    + promptScanOk);
+            }
+            catch
+            {
+                promptScanOk = false;
+            }
             bool player = GameObject.Find("Player") != null;
             // v0.6.95: she is inactive in the menu
             // by design (picture menu); Find
@@ -2153,6 +2186,7 @@ namespace Elandrula.EditorTools
                     && swaySettleOk
                     && renderStepOk
                     && pointerOwnerOk
+                    && promptScanOk
                     && shelfCount == 0
                     ? 0 : 2);
         }
