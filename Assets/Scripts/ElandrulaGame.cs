@@ -1593,7 +1593,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.138";
+        const string AppVersionFallback = "0.6.139";
         static string AppVersion()
         {
             string v = Application.version;
@@ -10116,7 +10116,6 @@ namespace Elandrula
             if (interactBtn != null)
                 interactBtn.gameObject.SetActive(false);
             nearDoor = null; lastNearDoor = null;
-            nearBook = null; nearKey = null;
             nearExit = false;
             if (hudRoot != null)
                 hudRoot.SetActive(false);
@@ -10443,7 +10442,6 @@ namespace Elandrula
             if (interactBtn != null)
                 interactBtn.gameObject.SetActive(false);
             nearDoor = null; lastNearDoor = null;
-            nearBook = null; nearKey = null;
             nearExit = false;
             if (whiteFade != null)
                 whiteFade.color = new Color(1f, 1f, 1f, 0f);
@@ -10856,8 +10854,11 @@ namespace Elandrula
         // ---------- interaction ----------
         Door nearDoor;
         Door lastNearDoor; // v0.2.6 prompt hysteresis
-        GameObject nearBook;
-        GameObject nearKey;
+        // v0.6.139 audit: nearBook/nearKey
+        // deleted -- only ever written null
+        // (menu, run start, RefreshInteract
+        // head), never assigned or read;
+        // pickup is the UpdatePickups sweep
         bool nearExit;
 
         // v0.6.92 audit: door prompt score, lower
@@ -11145,7 +11146,7 @@ namespace Elandrula
 
         void RefreshInteract()
         {
-            nearDoor = null; nearBook = null; nearKey = null;
+            nearDoor = null;
             nearExit = false;
             if (state != State.Playing || paused)
             {

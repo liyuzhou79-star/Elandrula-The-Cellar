@@ -3265,6 +3265,34 @@ namespace Elandrula.EditorTools
             {
                 mistGateOk = false;
             }
+            // v0.6.139: nearBook/nearKey dead
+            // fields must be gone, live prompt
+            // fields nearDoor/nearExit stay.
+            bool nearDeadOk = false;
+            try
+            {
+                var gtN = typeof(
+                    Elandrula.ElandrulaGame);
+                var bfN = System.Reflection
+                    .BindingFlags.NonPublic
+                    | System.Reflection.BindingFlags
+                        .Instance;
+                nearDeadOk =
+                    gtN.GetField("nearBook", bfN)
+                        == null
+                    && gtN.GetField("nearKey", bfN)
+                        == null
+                    && gtN.GetField("nearDoor", bfN)
+                        != null
+                    && gtN.GetField("nearExit", bfN)
+                        != null;
+                Debug.Log("[ElandrulaSmoke] "
+                    + "nearDeadOk=" + nearDeadOk);
+            }
+            catch
+            {
+                nearDeadOk = false;
+            }
             bool player = GameObject.Find("Player") != null;
             // v0.6.95: she is inactive in the menu
             // by design (picture menu); Find
@@ -3367,6 +3395,7 @@ namespace Elandrula.EditorTools
                     && puddleDeadOk
                     && retainedStingerOk
                     && mistGateOk
+                    && nearDeadOk
                     && shelfCount == 0
                     ? 0 : 2);
         }
