@@ -1481,6 +1481,14 @@ namespace Elandrula.EditorTools
             // were gate-Play()ed undecoded since
             // v0.6.155 (menu reveal / first
             // Playing frame / first seen frame)
+            // v0.6.173: the door-air whoosh
+            // joins them -- its decode lived
+            // only in Start's cold-start intro
+            // branch, so the Restart reload
+            // route (introPlayed static, intro
+            // skipped) never decoded it and
+            // the first door after a restart
+            // paid it on the opening frame
             bool preloadOk = true;
             foreach (var nm in new[]
                 {
@@ -1494,6 +1502,7 @@ namespace Elandrula.EditorTools
                     "Audio/music-demonic",
                     "Audio/breathing",
                     "Audio/sfx-heart",
+                    "Audio/intro-whoosh",
                 })
             {
                 var c = Resources.Load<AudioClip>(nm);

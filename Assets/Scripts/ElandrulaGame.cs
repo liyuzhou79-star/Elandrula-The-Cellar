@@ -2278,7 +2278,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.172";
+        const string AppVersionFallback = "0.6.173";
         static string AppVersion()
         {
             string v = Application.version;
@@ -3330,13 +3330,34 @@ namespace Elandrula
             // creak loop clip was already in
             // the list. Dormant loops stay
             // unloaded.
+            // v0.6.173 audit: the door-air
+            // whoosh (10s stereo, retained:
+            // intro once, then every door
+            // opening) was the one retained
+            // clip whose decode lived only
+            // in Start's cold-start intro
+            // branch (v0.6.24). The death/win
+            // Restart route reloads the
+            // scene with introPlayed static,
+            // so Start skips that branch and
+            // nothing in the new scene ever
+            // decoded it -- the first door
+            // opened after a restart paid
+            // the synchronous decode on the
+            // opening frame. It joins this
+            // list (BuildAudio above already
+            // assigned it); the intro-branch
+            // preload stays, the intro plays
+            // before this routine runs.
+            // Volume, pitch and trigger
+            // timing are unchanged.
             var preload = new System.Collections
                 .Generic.List<AudioClip>
             {
                 doorClip, creakClip, flashClip,
                 sighClip, bookClip, keyClip,
                 unlockClip, lockedClip, exitClip,
-                thudClip, heartClip,
+                thudClip, heartClip, whooshClip,
                 musicSrc != null ? musicSrc.clip : null,
                 breathSrc != null ? breathSrc.clip : null,
             };
