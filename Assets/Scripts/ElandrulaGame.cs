@@ -978,6 +978,20 @@ namespace Elandrula
             return float.IsNaN(v) || float.IsInfinity(v)
                 ? 1f : Mathf.Clamp01(v);
         }
+        // v0.6.175 audit: a slider drag fires
+        // the volume setters continuously
+        // (100+ calls a second at 144Hz) and
+        // both pages' percent labels were
+        // re-concatenated and rewritten on
+        // every call, even when the integer
+        // percent had not moved. Write the
+        // label only when the shown percent
+        // changes; text and values identical.
+        static bool VolLabelNeedsWrite(
+            int shownPct, int pct)
+        {
+            return shownPct != pct;
+        }
         // v0.6.85 audit: threshold material writes
         // (held lens emission, breath-mist alpha,
         // door gap shadow) skipped the terminal
@@ -2363,7 +2377,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.174";
+        const string AppVersionFallback = "0.6.175";
         static string AppVersion()
         {
             string v = Application.version;
@@ -2376,6 +2390,7 @@ namespace Elandrula
         readonly System.Collections.Generic.List<Text>
             sfxVolLabels =
                 new System.Collections.Generic.List<Text>();
+        int musicPctShown = -1, sfxPctShown = -1;
         readonly System.Collections.Generic.List<Slider>
             musicSliders =
                 new System.Collections.Generic.List<Slider>();
@@ -9244,6 +9259,20 @@ namespace Elandrula
         // sfx choice in source.volume (PlayOneShot
         // scales by it); loop beds and music apply
         // their choice in Update targets instead.
+        // v0.6.175 audit: the mute list was
+        // allocated fresh on every call, and
+        // ApplySfxVolume (every sfx slider
+        // drag event) ends here -- a new
+        // array plus 13 volume/mute/Stop/
+        // enabled rewrites of sources that
+        // were already silent and disabled,
+        // on the slider's follow-the-finger
+        // path. Cache the list once (the
+        // sources are fixed after BuildAudio;
+        // a scene reload builds a new game
+        // object) and touch a source only
+        // when it is not already silent.
+        AudioSource[] dormantMute;
         void EnforceAudioGate()
         {
             if (!OnlyDoorFlashAudio) return;
@@ -9251,22 +9280,28 @@ namespace Elandrula
             // Demonic music, Breviceps scream, child
             // sigh (plus door/flash/whoosh as before).
             // Everything else stays dormant.
-            AudioSource[] mute = { musicLowSrc,
-                ambLoopSrc, dripLoopSrc,
-                bodySrc, eventSrc, omenSrc };
+            if (dormantMute == null)
+                dormantMute = new[] { musicLowSrc,
+                    ambLoopSrc, dripLoopSrc,
+                    bodySrc, eventSrc, omenSrc };
             // v0.6.22 audit: mute alone left dormant
             // loops decoding and one-shots taking
             // voices; stop + disable so they truly
             // do not run (door/flash/whoosh untouched)
-            foreach (var m in mute)
-                if (m != null) { m.volume = 0f; m.mute = true;
-                    m.Stop(); m.enabled = false; }
+            foreach (var m in dormantMute)
+                SilenceDormant(m);
             foreach (var ds in dripPool)
-                if (ds != null) { ds.volume = 0f; ds.mute = true;
-                    ds.Stop(); ds.enabled = false; }
+                SilenceDormant(ds);
             foreach (var es in echoPool)
-                if (es != null) { es.volume = 0f; es.mute = true;
-                    es.Stop(); es.enabled = false; }
+                SilenceDormant(es);
+        }
+        static void SilenceDormant(AudioSource m)
+        {
+            if (m == null) return;
+            if (m.volume != 0f) m.volume = 0f;
+            if (!m.mute) m.mute = true;
+            if (m.isPlaying) m.Stop();
+            if (m.enabled) m.enabled = false;
         }
 
         void ApplySfxVolume(float oldVol = -1f)
@@ -9277,13 +9312,26 @@ namespace Elandrula
             if (stingerSrc != null)
                 stingerSrc.volume = 0.9f * sfxVol;
             if (stepSrc != null) stepSrc.volume = 0.5f * sfxVol;
-            if (bodySrc != null) bodySrc.volume = 0.9f * sfxVol;
-            if (eventSrc != null) eventSrc.volume = sfxVol;
-            if (omenSrc != null) omenSrc.volume = sfxVol;
-            foreach (var ds in dripPool)
-                if (ds != null) ds.volume = sfxVol;
-            foreach (var es in echoPool)
-                if (es != null) es.volume = sfxVol;
+            // v0.6.175 audit: under the dormant
+            // gate these 13 sources are silent
+            // and disabled for good; writing
+            // their volume here only for
+            // EnforceAudioGate to write it back
+            // to 0 on the same drag event was
+            // pure steady-state churn. Skip
+            // them while the gate is on; with
+            // the gate off every write is as
+            // before.
+            if (!OnlyDoorFlashAudio)
+            {
+                if (bodySrc != null) bodySrc.volume = 0.9f * sfxVol;
+                if (eventSrc != null) eventSrc.volume = sfxVol;
+                if (omenSrc != null) omenSrc.volume = sfxVol;
+                foreach (var ds in dripPool)
+                    if (ds != null) ds.volume = sfxVol;
+                foreach (var es in echoPool)
+                    if (es != null) es.volume = sfxVol;
+            }
             foreach (var ds3 in doorPool)
                 if (ds3 != null) ds3.volume = sfxVol;
             foreach (var da3 in doorAirPool)
@@ -11689,9 +11737,16 @@ namespace Elandrula
             musicVol = CleanVol(v);
             PlayerPrefs.SetFloat("music_vol", musicVol);
             MarkPrefsDirty(); // v0.6.47 debounced
-            foreach (var l in musicVolLabels)
-                if (l != null) l.text = "音乐音量  "
-                    + Mathf.RoundToInt(musicVol * 100f) + "%";
+            int musicPct = Mathf.RoundToInt(
+                musicVol * 100f);
+            if (VolLabelNeedsWrite(
+                    musicPctShown, musicPct))
+            {
+                musicPctShown = musicPct;
+                foreach (var l in musicVolLabels)
+                    if (l != null) l.text = "音乐音量  "
+                        + musicPct + "%";
+            }
             foreach (var sl in musicSliders)
                 if (sl != null
                     && Mathf.Abs(sl.value - musicVol) > 0.001f)
@@ -11717,9 +11772,16 @@ namespace Elandrula
             PlayerPrefs.SetFloat("sfx_vol", sfxVol);
             MarkPrefsDirty(); // v0.6.47 debounced
             ApplySfxVolume(oldVol); // v0.6.102
-            foreach (var l in sfxVolLabels)
-                if (l != null) l.text = "音效音量  "
-                    + Mathf.RoundToInt(sfxVol * 100f) + "%";
+            int sfxPct = Mathf.RoundToInt(
+                sfxVol * 100f);
+            if (VolLabelNeedsWrite(
+                    sfxPctShown, sfxPct))
+            {
+                sfxPctShown = sfxPct;
+                foreach (var l in sfxVolLabels)
+                    if (l != null) l.text = "音效音量  "
+                        + sfxPct + "%";
+            }
             foreach (var sl in sfxSliders)
                 if (sl != null
                     && Mathf.Abs(sl.value - sfxVol) > 0.001f)

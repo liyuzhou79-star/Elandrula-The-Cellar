@@ -1756,6 +1756,7 @@ namespace Elandrula.EditorTools
             bool sliderUpdateOk = false; // v0.6.169
             bool spawnSweepOk = false; // v0.6.172
             bool wordOwnerOk = false; // v0.6.174
+            bool volSteadyOk = false; // v0.6.175
             try
             {
                 var gtR = typeof(Elandrula.ElandrulaGame);
@@ -2131,6 +2132,46 @@ namespace Elandrula.EditorTools
                 Debug.Log("[ElandrulaSmoke] "
                     + "wordOwnerOk="
                     + wordOwnerOk);
+                // v0.6.175: volume-slider drag
+                // steady-state verdict (label
+                // writes only on a percent
+                // change) plus the wiring: the
+                // dormant mute list is cached,
+                // no per-call array, and
+                // ApplySfxVolume skips dormant
+                // volume writes under the gate
+                var mVolLbl = gtR.GetMethod(
+                    "VolLabelNeedsWrite", rbfS2);
+                bool VLb(int shown, int pct) =>
+                    mVolLbl != null
+                    && (bool)mVolLbl.Invoke(null,
+                        new object[] { shown, pct });
+                string volSrc = System.IO.File
+                    .ReadAllText(
+                        Application.dataPath
+                        + "/Scripts/"
+                        + "ElandrulaGame.cs");
+                volSteadyOk = mVolLbl != null
+                    && VLb(-1, 0)
+                    && VLb(-1, 100)
+                    && !VLb(0, 0)
+                    && !VLb(57, 57)
+                    && !VLb(100, 100)
+                    && VLb(57, 58)
+                    && VLb(58, 57)
+                    && volSrc.Contains(
+                        "dormantMute == null")
+                    && !volSrc.Contains(
+                        "AudioSource[] mute = {")
+                    && volSrc.Contains(
+                        "SilenceDormant(m);")
+                    && volSrc.Contains(
+                        "musicPctShown = musicPct;")
+                    && volSrc.Contains(
+                        "sfxPctShown = sfxPct;");
+                Debug.Log("[ElandrulaSmoke] "
+                    + "volSteadyOk="
+                    + volSteadyOk);
                 // v0.6.153: slider glide-block
                 // verdict table (still/slow
                 // page tap-sets, gliding or
@@ -2842,6 +2883,7 @@ namespace Elandrula.EditorTools
                 sliderUpdateOk = false;
                 spawnSweepOk = false;
                 wordOwnerOk = false;
+                volSteadyOk = false;
             }
             // v0.6.106: slow sines ride one
             // wrapped phase (period 200pi; every
@@ -4498,6 +4540,7 @@ namespace Elandrula.EditorTools
                     && sliderUpdateOk
                     && spawnSweepOk
                     && wordOwnerOk
+                    && volSteadyOk
                     && slowPhaseOk
                     && steadyTransformOk
                     && lockGuardOk
