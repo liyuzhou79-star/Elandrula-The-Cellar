@@ -2407,7 +2407,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.177";
+        const string AppVersionFallback = "0.6.178";
         static string AppVersion()
         {
             string v = Application.version;
@@ -2661,24 +2661,22 @@ namespace Elandrula
         ChromaticAberration postChroma;
         Vignette postVig; // v0.6.3 menu strong vignette
         float postChromaBase = 0.03f; // v0.6.3 less fringe (purple cast)
-        // v0.4.1 dark adaptation: flash off in game,
-        // near-black first, faint outlines surface
-        // over ~6s (ambient 0.02->0.045, exposure
-        // +0.10, still cannot see the way); light on
-        // / menu / encounter presses it back in
-        // ~0.35s, exposure residue = brief dazzle
+        // v0.6.178 audit: the dark-adaptation
+        // and regional-tone blend fields are
+        // gone. Ambient/exposure went fixed
+        // in v0.6.5, so darkAdapt only fed
+        // an unread smoothstep local; the
+        // region targets went constant 0 in
+        // v0.6.115, so regionTemp/Tint/Sat
+        // were reset to 0, blended toward 0
+        // every frame and wrote that same 0
+        // back. The insurance writes in
+        // Update (fixed ambient, exposure /
+        // temperature / tint / saturation
+        // pulled back to 0 on change) stay
+        // value-identical.
         ColorAdjustments postColor;
-        float darkAdapt;
-        // v0.4.5 regional post tone: WhiteBalance
-        // temperature/tint targets per region (same
-        // split as v0.2.3 soundscape / v0.2.4 wall
-        // tints), single digits of +-100 so it only
-        // whispers; saturation sinks another notch
-        // with depth (musicDepth). Menu stays neutral,
-        // encounter freezes the blend (veins/chroma
-        // keep priority), pause holds still.
         WhiteBalance postWhite;
-        float regionTemp, regionTint, regionSat; // v0.6.13 audit: was -12 residue, gen-1 saturation 0
         // v0.6.129 audit: the 3D menu scene
         // (corridor/lights/head card/dust/fog)
         // retired whole; the menu is the
@@ -11443,10 +11441,6 @@ namespace Elandrula
             // v0.4.0 audit: no menu/encounter timer
             // residue into the run (flash
             // flicker/sputter, music duck)
-            darkAdapt = 0f; // v0.4.1 no residue
-            // v0.4.5 regional tone restarts neutral
-            regionTemp = 0f; regionTint = 0f;
-            regionSat = 0f; // v0.6.13 audit
             flashSputterUntil = 0f;
             musicDuckUntil = 0f;
             wasSprinting = false;
@@ -13606,21 +13600,12 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 if (veinFadeK <= 0f)
                     veinRoot.SetActive(false);
             }
-            // v0.4.1 dark adaptation (see field note):
-            // only Playing + flash off + no encounter
-            // adapts, slowly; anything else (light on,
-            // menu, encounter veins) presses it back
-            // fast. Encounter sputter never adapts
-            // (flashOn stays true). Floor = v0.2.2
-            // audit values, ceiling still near-black.
+            // v0.6.178 audit: dead dark-adapt
+            // blend removed (see field note);
+            // the fixed ambient/exposure
+            // insurance writes below are the
+            // whole live behaviour, unchanged.
             {
-                bool adapting = state == State.Playing
-                    && !flashOn && !lbActive && !paused;
-                darkAdapt = Mathf.MoveTowards(darkAdapt,
-                    adapting ? 1f : 0f,
-                    dt / (adapting ? 6f : 0.35f));
-                float ak = darkAdapt * darkAdapt
-                    * (3f - 2f * darkAdapt);
                 // v0.6.5 gen-1 fixed ambient/exposure
                 // v0.6.58 audit: write only on change
                 // (was unconditional 144x/s); the
@@ -13633,40 +13618,25 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                     && postColor.postExposure.value != 0f)
                     postColor.postExposure.value = 0f;
             }
-            // v0.4.5 regional post tone (see field
-            // note): targets from the same region
-            // split as soundscape/wall tints, blended
-            // over ~3s so crossing a boundary never
-            // snaps. Non-Playing = neutral (menu
-            // unchanged); encounter freezes the blend
-            // so veins/chroma keep priority; pause
-            // holds. Saturation = -12 baseline, a
-            // regional whisper, minus 6x depth.
+            // v0.6.178 audit: dead regional
+            // blend removed (see field note);
+            // temperature / tint / saturation
+            // insurance writes pull back to
+            // the same constant 0 the blend
+            // always wrote, under the same
+            // pause/encounter gate.
             if (postWhite != null && postColor != null
                 && !paused && !lbActive)
             {
-                // v0.6.5 gen-1: no regional tone;
-                // v0.6.115: targets are always 0,
-                // the per-frame RegionAt call fed
-                // a variable nothing read
-                float tTemp = 0f, tTint = 0f, tSat = 0f;
-                regionTemp = Mathf.MoveTowards(regionTemp,
-                    tTemp, dt * 3f);
-                regionTint = Mathf.MoveTowards(regionTint,
-                    tTint, dt * 2f);
-                regionSat = Mathf.MoveTowards(regionSat,
-                    tSat, dt * 2f);
                 // v0.6.58 audit: change-only writes
                 if (postWhite.temperature.value
-                    != regionTemp)
-                    postWhite.temperature.value =
-                        regionTemp;
-                if (postWhite.tint.value != regionTint)
-                    postWhite.tint.value = regionTint;
+                    != 0f)
+                    postWhite.temperature.value = 0f;
+                if (postWhite.tint.value != 0f)
+                    postWhite.tint.value = 0f;
                 if (postColor.saturation.value
-                    != regionSat)
-                    postColor.saturation.value =
-                        regionSat;
+                    != 0f)
+                    postColor.saturation.value = 0f;
             }
             // v0.1.7 atmosphere distance culling (26m:
             // beyond flashlight range + fog, invisible)

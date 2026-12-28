@@ -1759,6 +1759,7 @@ namespace Elandrula.EditorTools
             bool volSteadyOk = false; // v0.6.175
             bool occCacheOk = false; // v0.6.176
             bool quitGuardOk = false; // v0.6.177
+            bool postDeadOk = false; // v0.6.178
             try
             {
                 var gtR = typeof(Elandrula.ElandrulaGame);
@@ -2257,6 +2258,44 @@ namespace Elandrula.EditorTools
                 Debug.Log("[ElandrulaSmoke] "
                     + "quitGuardOk="
                     + quitGuardOk);
+                // v0.6.178: dead post-tone
+                // blend fields stay gone, the
+                // live postWhite field and the
+                // constant-0 insurance writes
+                // stay in the production source
+                var bfPost = System.Reflection
+                    .BindingFlags.NonPublic
+                    | System.Reflection.BindingFlags
+                        .Instance;
+                string postSrc = System.IO.File
+                    .ReadAllText(
+                        Application.dataPath
+                        + "/Scripts/"
+                        + "ElandrulaGame.cs");
+                postDeadOk =
+                    gtR.GetField("darkAdapt",
+                        bfPost) == null
+                    && gtR.GetField("regionTemp",
+                        bfPost) == null
+                    && gtR.GetField("regionTint",
+                        bfPost) == null
+                    && gtR.GetField("regionSat",
+                        bfPost) == null
+                    && gtR.GetField("postWhite",
+                        bfPost) != null
+                    && gtR.GetField("postColor",
+                        bfPost) != null
+                    && postSrc.Contains(
+                        "postWhite.temperature.value = 0f;")
+                    && postSrc.Contains(
+                        "postWhite.tint.value = 0f;")
+                    && postSrc.Contains(
+                        "postColor.saturation.value = 0f;")
+                    && postSrc.Contains(
+                        "RenderSettings.ambientLight = ambT;");
+                Debug.Log("[ElandrulaSmoke] "
+                    + "postDeadOk="
+                    + postDeadOk);
                 // v0.6.153: slider glide-block
                 // verdict table (still/slow
                 // page tap-sets, gliding or
@@ -2971,6 +3010,7 @@ namespace Elandrula.EditorTools
                 volSteadyOk = false;
                 occCacheOk = false;
                 quitGuardOk = false;
+                postDeadOk = false;
             }
             // v0.6.106: slow sines ride one
             // wrapped phase (period 200pi; every
@@ -4630,6 +4670,7 @@ namespace Elandrula.EditorTools
                     && volSteadyOk
                     && occCacheOk
                     && quitGuardOk
+                    && postDeadOk
                     && slowPhaseOk
                     && steadyTransformOk
                     && lockGuardOk
