@@ -1757,6 +1757,7 @@ namespace Elandrula.EditorTools
             bool spawnSweepOk = false; // v0.6.172
             bool wordOwnerOk = false; // v0.6.174
             bool volSteadyOk = false; // v0.6.175
+            bool occCacheOk = false; // v0.6.176
             try
             {
                 var gtR = typeof(Elandrula.ElandrulaGame);
@@ -2172,6 +2173,53 @@ namespace Elandrula.EditorTools
                 Debug.Log("[ElandrulaSmoke] "
                     + "volSteadyOk="
                     + volSteadyOk);
+                // v0.6.176: occlusion-cache
+                // verdict table (only a valid
+                // entry with src/from/exclude/
+                // angle-version all unchanged
+                // hits) plus the wiring: the
+                // cache lookup, the scan split,
+                // and both angle-version bumps
+                // (door sim + run-start reset)
+                var mOccHit = gtR.GetMethod(
+                    "OcclusionCacheHit", rbfS2);
+                bool OCH(bool v, bool a, bool b,
+                        bool c, bool d) =>
+                    mOccHit != null
+                    && (bool)mOccHit.Invoke(null,
+                        new object[]
+                        { v, a, b, c, d });
+                string occSrc = System.IO.File
+                    .ReadAllText(
+                        Application.dataPath
+                        + "/Scripts/"
+                        + "ElandrulaGame.cs");
+                occCacheOk = mOccHit != null
+                    && OCH(true, true, true,
+                        true, true)
+                    && !OCH(false, true, true,
+                        true, true)
+                    && !OCH(true, false, true,
+                        true, true)
+                    && !OCH(true, true, false,
+                        true, true)
+                    && !OCH(true, true, true,
+                        false, true)
+                    && !OCH(true, true, true,
+                        true, false)
+                    && occSrc.Contains(
+                        "OcclusionCacheHit(e.valid,")
+                    && occSrc.Contains(
+                        "OcclusionCountScan(src,")
+                    && occSrc.Contains(
+                        "if (d.angle != prevAngle)")
+                    && occSrc.Split(new[]
+                        { "doorAngleVersion++;" },
+                        System.StringSplitOptions
+                            .None).Length - 1 >= 2;
+                Debug.Log("[ElandrulaSmoke] "
+                    + "occCacheOk="
+                    + occCacheOk);
                 // v0.6.153: slider glide-block
                 // verdict table (still/slow
                 // page tap-sets, gliding or
@@ -4541,6 +4589,7 @@ namespace Elandrula.EditorTools
                     && spawnSweepOk
                     && wordOwnerOk
                     && volSteadyOk
+                    && occCacheOk
                     && slowPhaseOk
                     && steadyTransformOk
                     && lockGuardOk

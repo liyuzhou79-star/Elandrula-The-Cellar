@@ -2377,7 +2377,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.175";
+        const string AppVersionFallback = "0.6.176";
         static string AppVersion()
         {
             string v = Application.version;
@@ -2471,6 +2471,31 @@ namespace Elandrula
         // call; callers never nest into it.
         readonly List<Door> occlusionCounted =
             new List<Door>();
+        // v0.6.176 audit: standing still at a
+        // door (RefreshInteract) or against a
+        // locked-room wall with a book/key in
+        // pickup radius (UpdatePickups) reran
+        // the full wall-segment occlusion scan
+        // every frame for a verdict that
+        // cannot change while src/from/exclude
+        // and every door angle hold still.
+        // 4-entry ring so the door prompt and
+        // the book/key checks in the same
+        // frame do not evict each other; any
+        // real door-angle change bumps
+        // doorAngleVersion and stale verdicts
+        // miss. See OcclusionCacheHit.
+        struct OccCacheEntry
+        {
+            public Vector3 src, from;
+            public Door exclude;
+            public int version, count;
+            public bool valid;
+        }
+        readonly OccCacheEntry[] occCache =
+            new OccCacheEntry[4];
+        int occCacheNext;
+        int doorAngleVersion;
         readonly List<GameObject> books = new List<GameObject>();
         readonly List<GameObject> keys = new List<GameObject>();
         int keysHeld;
@@ -9483,7 +9508,52 @@ namespace Elandrula
         // of this frame's movement segment), so a
         // swept pickup judges the wall from where
         // the player actually passed the item
+        // v0.6.176 audit: cache verdict, pure
+        // so Smoke can pin the table (see the
+        // occCache field note)
+        static bool OcclusionCacheHit(bool valid,
+            bool sameSrc, bool sameFrom,
+            bool sameExclude, bool sameVersion)
+        {
+            return valid && sameSrc && sameFrom
+                && sameExclude && sameVersion;
+        }
+
         int OcclusionCountFrom(Vector3 src,
+            Vector3 from, Door exclude = null)
+        {
+            // v0.6.176 audit: the menu/end 0 and
+            // the near-distance 0 stay ahead of
+            // the cache so they are never stored
+            if (state != State.Playing)
+                return 0;
+            Vector2 d0 = new Vector2(
+                from.x - src.x, from.z - src.z);
+            if (d0.sqrMagnitude < 0.04f) return 0;
+            for (int i = 0; i < occCache.Length; i++)
+            {
+                var e = occCache[i];
+                if (OcclusionCacheHit(e.valid,
+                        e.src == src, e.from == from,
+                        e.exclude == exclude,
+                        e.version == doorAngleVersion))
+                    return e.count;
+            }
+            int count = OcclusionCountScan(src,
+                from, exclude);
+            occCache[occCacheNext] =
+                new OccCacheEntry
+                {
+                    src = src, from = from,
+                    exclude = exclude,
+                    version = doorAngleVersion,
+                    count = count, valid = true
+                };
+            occCacheNext = (occCacheNext + 1) & 3;
+            return count;
+        }
+
+        int OcclusionCountScan(Vector3 src,
             Vector3 from, Door exclude = null)
         {
             if (state != State.Playing)
@@ -11406,6 +11476,10 @@ namespace Elandrula
                     rd.knob2.localRotation =
                         Quaternion.identity;
             }
+            // v0.6.176 audit: angles were just
+            // reset above; cached occlusion
+            // verdicts from the last run miss
+            doorAngleVersion++;
             // v0.6.42 spawn presets rotate in order
             // each run, then cycle (user order)
             // v0.6.45 audit: a negative stored
@@ -12854,6 +12928,12 @@ namespace Elandrula
                 }
                 if (Mathf.Abs(d.angle - d.target) < 0.002f)
                 { d.angle = d.target; d.vel = 0f; }
+                // v0.6.176 audit: a real angle
+                // change invalidates cached
+                // occlusion verdicts (see
+                // OcclusionCacheHit)
+                if (d.angle != prevAngle)
+                    doorAngleVersion++;
                 // v0.1.9 latch settle sound on closing
                 // v0.6.90: re-arm at the fire line,
                 // not 0.3 (see LatchRearmed)
