@@ -1745,6 +1745,7 @@ namespace Elandrula.EditorTools
             bool musicResumeOk = false; // v0.6.167
             bool sliderMapOk = false; // v0.6.168
             bool sliderUpdateOk = false; // v0.6.169
+            bool spawnSweepOk = false; // v0.6.172
             try
             {
                 var gtR = typeof(Elandrula.ElandrulaGame);
@@ -2481,6 +2482,43 @@ namespace Elandrula.EditorTools
                 Debug.Log("[ElandrulaSmoke] "
                     + "sliderUpdateOk="
                     + sliderUpdateOk);
+                // v0.6.172: the spawn sweep
+                // tables must stay static
+                // readonly (no per-spawn array
+                // allocation on the encounter
+                // frame), values/order pinned
+                var fOffs = gtR.GetField(
+                    "SpawnSweepOffs", rbfR);
+                var fDists = gtR.GetField(
+                    "SpawnSweepDists", rbfR);
+                var offsV = fOffs != null
+                    ? fOffs.GetValue(null)
+                        as float[] : null;
+                var distsV = fDists != null
+                    ? fDists.GetValue(null)
+                        as float[] : null;
+                spawnSweepOk = fOffs != null
+                    && fOffs.IsStatic
+                    && fOffs.IsInitOnly
+                    && fDists != null
+                    && fDists.IsStatic
+                    && fDists.IsInitOnly
+                    && offsV != null
+                    && offsV.Length == 15
+                    && offsV[0] == 180f
+                    && offsV[9] == 65f
+                    && offsV[14] == -75f
+                    && distsV != null
+                    && distsV.Length == 4
+                    && distsV[0] == 1.6f
+                    && distsV[3] == 2.4f
+                    && bootSrc.Contains(
+                        "SpawnSweepOffs")
+                    && !bootSrc.Contains(
+                        "float[] offs");
+                Debug.Log("[ElandrulaSmoke] "
+                    + "spawnSweepOk="
+                    + spawnSweepOk);
                 // v0.6.160: the four Raw tables
                 // only feed the scaled copies at
                 // static init and IntroBoxes is
@@ -2754,6 +2792,7 @@ namespace Elandrula.EditorTools
                 musicResumeOk = false;
                 sliderMapOk = false;
                 sliderUpdateOk = false;
+                spawnSweepOk = false;
             }
             // v0.6.106: slow sines ride one
             // wrapped phase (period 200pi; every
@@ -4408,6 +4447,7 @@ namespace Elandrula.EditorTools
                     && musicResumeOk
                     && sliderMapOk
                     && sliderUpdateOk
+                    && spawnSweepOk
                     && slowPhaseOk
                     && steadyTransformOk
                     && lockGuardOk

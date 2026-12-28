@@ -2278,7 +2278,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.171";
+        const string AppVersionFallback = "0.6.172";
         static string AppVersion()
         {
             string v = Application.version;
@@ -15402,6 +15402,27 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
         // after exiting a room (candidates behind
         // mostly walled, only the doorway gap
         // works); the sweep finds that gap.
+        // v0.6.172 audit: the deterministic
+        // sweep tables were local array
+        // literals, so every spawn /
+        // reposition that fell through the
+        // 10 random tries (sim: ~26% right
+        // after exiting a room, and every
+        // 1.5s spawn-fail retry) allocated
+        // two fresh arrays on the encounter
+        // frame for constants that never
+        // change -- the GhostClearSpheres /
+        // SighChoices tables already live
+        // static for exactly this. Values
+        // and sweep order are identical.
+        static readonly float[] SpawnSweepOffs =
+        {
+            180f, 165f, 195f, 150f, 210f,
+            135f, 225f, 120f, 240f, 65f,
+            -65f, 55f, -55f, 75f, -75f,
+        };
+        static readonly float[] SpawnSweepDists =
+            { 1.6f, 2.0f, 1.3f, 2.4f };
         bool TrySpawnPos(out Vector3 pos)
         {
             Vector3 p = playerT.position;
@@ -15416,12 +15437,8 @@ float target = lbActive && lbSeen ? 0.65f : 0f; // v0.6.38 edge dispersion, face
                 if (SpawnPosOk(p, a, d, out pos))
                     return true;
             }
-            float[] offs = { 180f, 165f, 195f, 150f,
-                210f, 135f, 225f, 120f, 240f, 65f,
-                -65f, 55f, -55f, 75f, -75f };
-            float[] dists = { 1.6f, 2.0f, 1.3f, 2.4f };
-            foreach (float off in offs)
-                foreach (float d in dists)
+            foreach (float off in SpawnSweepOffs)
+                foreach (float d in SpawnSweepDists)
                     if (SpawnPosOk(p,
                             (yaw + off) * Mathf.Deg2Rad,
                             d, out pos))
