@@ -2283,6 +2283,11 @@ namespace Elandrula.EditorTools
                 // HudControlAllowed); verdict
                 // table plus both callbacks
                 // guarded in source.
+                // v0.6.171: the gear joins them
+                // (TogglePause is the fourth
+                // HudControlAllowed site: the
+                // pause page it opened sat
+                // under the black sheet).
                 var mHud = gtR.GetMethod(
                     "HudControlAllowed",
                     System.Reflection.BindingFlags
@@ -2299,7 +2304,7 @@ namespace Elandrula.EditorTools
                         .None).Length - 1;
                 hudFadeOk = mHud != null
                     && HC(false) && !HC(true)
-                    && hudGuards >= 3;
+                    && hudGuards >= 4;
                 Debug.Log("[ElandrulaSmoke] "
                     + "hudFadeOk=" + hudFadeOk);
                 // v0.6.162: a held button covered

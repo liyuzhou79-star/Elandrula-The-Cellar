@@ -2183,12 +2183,23 @@ namespace Elandrula
         // interact after adopted-joystick
         // movement toggled or rattled a door
         // with its prompt unseen. The gear
-        // is not in this family: the pause
-        // page appears instantly solid, its
-        // feedback is visible at once, and
-        // pausing during the fade-in is an
-        // accepted path. Normal play after
-        // the fade is value-identical.
+        // was left out on the claim that the
+        // pause page appears instantly solid
+        // with visible feedback, but
+        // v0.6.171 audit: the black fade was
+        // lifted above pause/settings/help
+        // in v0.6.56, so a gear tap in the
+        // still-black half opened the pause
+        // page UNDER the sheet -- PAUSED,
+        // her toggle, the sliders and the
+        // continue/menu buttons all blind
+        // until the fade cleared, and a
+        // second tap meant to re-try the
+        // gear could toggle her and persist
+        // it unseen. The gear joins the
+        // same guard; the back key already
+        // ignores the fade-in, and pause
+        // after the fade is value-identical.
         static bool HudControlAllowed(
             bool starting)
         {
@@ -2267,7 +2278,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.170";
+        const string AppVersionFallback = "0.6.171";
         static string AppVersion()
         {
             string v = Application.version;
@@ -11443,6 +11454,15 @@ namespace Elandrula
 
         void TogglePause()
         {
+            // v0.6.171 audit: no blind pause
+            // under the PLAY fade-in sheet
+            // (see HudControlAllowed); the
+            // continue button shares this
+            // callback, and startingGame is
+            // already false whenever the
+            // pause page is legitimately up
+            if (!HudControlAllowed(startingGame))
+                return;
             if (state != State.Playing
                 || restartTransition) return;
             SetPaused(!paused);
