@@ -1475,7 +1475,12 @@ namespace Elandrula.EditorTools
             // step/pickup/locked/exit/thud paid
             // synchronous decode in game); loop
             // levels rescale by the sfx slider
-            // ratio both ways, cap kept
+            // ratio both ways, cap kept.
+            // v0.6.170: the retained loops join
+            // them -- music/breathing/heartbeat
+            // were gate-Play()ed undecoded since
+            // v0.6.155 (menu reveal / first
+            // Playing frame / first seen frame)
             bool preloadOk = true;
             foreach (var nm in new[]
                 {
@@ -1486,6 +1491,9 @@ namespace Elandrula.EditorTools
                     "Audio/sfx-step1",
                     "Audio/sfx-step2",
                     "Audio/sfx-step3",
+                    "Audio/music-demonic",
+                    "Audio/breathing",
+                    "Audio/sfx-heart",
                 })
             {
                 var c = Resources.Load<AudioClip>(nm);

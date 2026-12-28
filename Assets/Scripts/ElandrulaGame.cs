@@ -2267,7 +2267,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.169";
+        const string AppVersionFallback = "0.6.170";
         static string AppVersion()
         {
             string v = Application.version;
@@ -3299,13 +3299,35 @@ namespace Elandrula
             // game. Preload every retained
             // one-shot under the boot cover;
             // dormant clips stay unloaded.
+            // v0.6.170 audit: the retained loops
+            // were still missing. Since v0.6.155
+            // stopped Play()ing them at build,
+            // the music bed (43.7s stereo),
+            // breathing (8.3s stereo) and
+            // heartbeat (1.8s stereo) clips --
+            // all DecompressOnLoad with
+            // preloadAudioData off -- paid that
+            // same synchronous decode on their
+            // first gate Play: music at the
+            // menu reveal / intro resume,
+            // breathing on the first Playing
+            // frame, heartbeat on the first
+            // seen frame. Decode them here
+            // under the boot cover too; the
+            // gate, volumes, pitches and start
+            // timing are unchanged, and the
+            // creak loop clip was already in
+            // the list. Dormant loops stay
+            // unloaded.
             var preload = new System.Collections
                 .Generic.List<AudioClip>
             {
                 doorClip, creakClip, flashClip,
                 sighClip, bookClip, keyClip,
                 unlockClip, lockedClip, exitClip,
-                thudClip,
+                thudClip, heartClip,
+                musicSrc != null ? musicSrc.clip : null,
+                breathSrc != null ? breathSrc.clip : null,
             };
             if (stepClips != null)
                 preload.AddRange(stepClips);
