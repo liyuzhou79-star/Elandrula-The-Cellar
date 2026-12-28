@@ -1758,6 +1758,7 @@ namespace Elandrula.EditorTools
             bool wordOwnerOk = false; // v0.6.174
             bool volSteadyOk = false; // v0.6.175
             bool occCacheOk = false; // v0.6.176
+            bool quitGuardOk = false; // v0.6.177
             try
             {
                 var gtR = typeof(Elandrula.ElandrulaGame);
@@ -2220,6 +2221,42 @@ namespace Elandrula.EditorTools
                 Debug.Log("[ElandrulaSmoke] "
                     + "occCacheOk="
                     + occCacheOk);
+                // v0.6.177: Back -> Quit
+                // double-tap guard verdict
+                // table (inside the guard
+                // window Quit is refused, at
+                // or past it / no guard it
+                // fires) plus the wiring:
+                // HELP Back, SETTINGS Back
+                // and both back-key page
+                // closes arm the guard, the
+                // Quit callback checks it
+                var mQuit = gtR.GetMethod(
+                    "QuitTapAllowed", rbfS2);
+                bool QT(float a, float b) =>
+                    mQuit != null
+                    && (bool)mQuit.Invoke(null,
+                        new object[] { a, b });
+                string quitSrc = System.IO.File
+                    .ReadAllText(
+                        Application.dataPath
+                        + "/Scripts/"
+                        + "ElandrulaGame.cs");
+                quitGuardOk = mQuit != null
+                    && !QT(10f, 10.45f)
+                    && !QT(10.44f, 10.45f)
+                    && QT(10.45f, 10.45f)
+                    && QT(11f, 10.45f)
+                    && QT(0f, 0f)
+                    && quitSrc.Contains(
+                        "QuitTapAllowed(")
+                    && quitSrc.Split(new[]
+                        { "quitGuardUntil =" },
+                        System.StringSplitOptions
+                            .None).Length - 1 >= 4;
+                Debug.Log("[ElandrulaSmoke] "
+                    + "quitGuardOk="
+                    + quitGuardOk);
                 // v0.6.153: slider glide-block
                 // verdict table (still/slow
                 // page tap-sets, gliding or
@@ -2932,6 +2969,8 @@ namespace Elandrula.EditorTools
                 spawnSweepOk = false;
                 wordOwnerOk = false;
                 volSteadyOk = false;
+                occCacheOk = false;
+                quitGuardOk = false;
             }
             // v0.6.106: slow sines ride one
             // wrapped phase (period 200pi; every
@@ -4590,6 +4629,7 @@ namespace Elandrula.EditorTools
                     && wordOwnerOk
                     && volSteadyOk
                     && occCacheOk
+                    && quitGuardOk
                     && slowPhaseOk
                     && steadyTransformOk
                     && lockGuardOk

@@ -2236,6 +2236,36 @@ namespace Elandrula
         {
             return !starting && !restarting;
         }
+        // v0.6.177 audit: the HELP/SETTINGS
+        // Back word and the menu Quit word
+        // share the same corner (Back anchor
+        // 0.09/0.09 size 320x110, Quit anchor
+        // ~0.081/0.120 size 340x170 -- near
+        // total overlap at 16:9), and Back
+        // closes its page instantly with no
+        // fade or transition guard. A double
+        // tap on Back (habit or touch bounce)
+        // closed the page with the first tap
+        // and landed the second on Quit,
+        // exiting the app the player only
+        // meant to leave the page; the back
+        // key closing the page then a quick
+        // Quit tap did the same. Every other
+        // instant toggle double-taps onto
+        // itself (ghost/flash net zero,
+        // continue lands on the joystick
+        // area, HELP/SETTINGS land on their
+        // own panel) -- Back -> Quit was the
+        // one destructive hand-off. Closing
+        // HELP/SETTINGS arms a short guard
+        // only Quit checks; PLAY/HELP/
+        // SETTINGS/ghost and the back-key
+        // menu exit are unchanged.
+        internal static bool QuitTapAllowed(
+            float now, float guardUntil)
+        {
+            return !(now < guardUntil);
+        }
         // v0.6.159 audit: the pause layer had
         // the same hole v0.6.158 closed on the
         // menu layer. Tapping back-to-menu in
@@ -2377,7 +2407,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.176";
+        const string AppVersionFallback = "0.6.177";
         static string AppVersion()
         {
             string v = Application.version;
@@ -2853,6 +2883,7 @@ namespace Elandrula
         // v0.2.1 menu audio levels + PLAY fade guard
         AudioSource ambLoopSrc, dripLoopSrc;
         bool startingGame;
+        float quitGuardUntil; // v0.6.177
         // v0.6.55 audit: fade coroutines (PLAY /
         // back-to-menu / restart / end) all write
         // blackFade + playFadeK, but nothing
@@ -10651,7 +10682,12 @@ namespace Elandrula
                 // back key / PLAY.
                 () => { if (MenuTapAllowed(
                         startingGame,
-                        restartTransition))
+                        restartTransition)
+                        // v0.6.177: no double-tap
+                        // Back -> Quit hand-off
+                        && QuitTapAllowed(
+                            Time.realtimeSinceStartup,
+                            quitGuardUntil))
                     {
                         // v0.6.74 audit: quitting
                         // inside the 0.5s debounce
@@ -10810,7 +10846,10 @@ namespace Elandrula
             MakeWordButton(helpRoot.transform, "Back",
                 new Vector2(0.09f, 0.09f), Vector2.zero,
                 new Vector2(320f, 110f), 72, 5f, handFont,
-                () => helpRoot.SetActive(false));
+                () => { helpRoot.SetActive(false);
+                        quitGuardUntil =
+                            Time.realtimeSinceStartup
+                            + 0.45f; }); // v0.6.177
             helpRoot.SetActive(false);
 
             // pause (v0.6.33 user order): instant,
@@ -11033,7 +11072,10 @@ namespace Elandrula
             MakeWordButton(settingsRoot.transform, "Back",
                 new Vector2(0.09f, 0.09f), Vector2.zero,
                 new Vector2(320f, 110f), 72, 5f, handFont,
-                () => settingsRoot.SetActive(false));
+                () => { settingsRoot.SetActive(false);
+                        quitGuardUntil =
+                            Time.realtimeSinceStartup
+                            + 0.45f; }); // v0.6.177
             settingsRoot.SetActive(false);
 
             // v0.6.56 audit: white/black fade were
@@ -11657,9 +11699,17 @@ namespace Elandrula
             // changed nothing on screen
             if (settingsRoot != null
                 && settingsRoot.activeSelf)
+            {
                 settingsRoot.SetActive(false);
+                quitGuardUntil = // v0.6.177
+                    Time.realtimeSinceStartup + 0.45f;
+            }
             else if (helpRoot != null && helpRoot.activeSelf)
+            {
                 helpRoot.SetActive(false);
+                quitGuardUntil = // v0.6.177
+                    Time.realtimeSinceStartup + 0.45f;
+            }
             // v0.6.56 audit: paused/unpaused were
             // two branches doing the same toggle
             else if (state == State.Playing)
