@@ -1755,6 +1755,7 @@ namespace Elandrula.EditorTools
             bool sliderMapOk = false; // v0.6.168
             bool sliderUpdateOk = false; // v0.6.169
             bool spawnSweepOk = false; // v0.6.172
+            bool wordOwnerOk = false; // v0.6.174
             try
             {
                 var gtR = typeof(Elandrula.ElandrulaGame);
@@ -2092,6 +2093,44 @@ namespace Elandrula.EditorTools
                 Debug.Log("[ElandrulaSmoke] "
                     + "wordStaleOk="
                     + wordStaleOk);
+                // v0.6.174: word press-visual
+                // ownership verdict (no owner
+                // accepts any pointer incl.
+                // mouse hover, the owner
+                // accepts itself, a second
+                // finger is refused) plus the
+                // EventTrigger wiring routed
+                // through the guarded visual
+                var mWv = gtR.GetMethod(
+                    "WordVisualEventAccepted",
+                    rbfS2);
+                bool WV(int owner, int id) =>
+                    mWv != null
+                    && (bool)mWv.Invoke(null,
+                        new object[]
+                        { owner, id });
+                string wvSrc = System.IO.File
+                    .ReadAllText(
+                        Application.dataPath
+                        + "/Scripts/"
+                        + "ElandrulaGame.cs");
+                wordOwnerOk = mWv != null
+                    && WV(int.MinValue, 0)
+                    && WV(int.MinValue, -1)
+                    && WV(0, 0)
+                    && WV(1, 1)
+                    && !WV(0, 1)
+                    && !WV(1, 0)
+                    && !WV(0, -1)
+                    && wvSrc.Contains(
+                        "wpv.OnWordDown(")
+                    && wvSrc.Contains(
+                        "wpv.OnWordUp(")
+                    && wvSrc.Contains(
+                        "WordVisualEventAccepted(");
+                Debug.Log("[ElandrulaSmoke] "
+                    + "wordOwnerOk="
+                    + wordOwnerOk);
                 // v0.6.153: slider glide-block
                 // verdict table (still/slow
                 // page tap-sets, gliding or
@@ -2802,6 +2841,7 @@ namespace Elandrula.EditorTools
                 sliderMapOk = false;
                 sliderUpdateOk = false;
                 spawnSweepOk = false;
+                wordOwnerOk = false;
             }
             // v0.6.106: slow sines ride one
             // wrapped phase (period 200pi; every
@@ -4457,6 +4497,7 @@ namespace Elandrula.EditorTools
                     && sliderMapOk
                     && sliderUpdateOk
                     && spawnSweepOk
+                    && wordOwnerOk
                     && slowPhaseOk
                     && steadyTransformOk
                     && lockGuardOk

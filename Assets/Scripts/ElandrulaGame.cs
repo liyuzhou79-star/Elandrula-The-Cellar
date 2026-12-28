@@ -312,6 +312,74 @@ namespace Elandrula
     {
         public Text label;
         public Color baseCol;
+        public Color hotCol;
+        // v0.6.174 audit: the press visual
+        // had no pointer ownership. The
+        // click gained an owner in
+        // v0.6.122 (GuardedButton), but
+        // the EventTrigger enter/down/
+        // up/exit callbacks on the same
+        // object answered every pointer:
+        // hold PLAY with one finger
+        // (word lit, 0.97 scale), tap
+        // the same word with a second
+        // and lift, and its PointerUp/
+        // Exit reset the visual while
+        // the first finger was still
+        // holding it. Same owner rule
+        // as GuardedButton: the first
+        // press owns the visual until
+        // it lifts; a second finger's
+        // enter/down/up/exit are all
+        // ignored. Exit resets the
+        // visual but keeps the owner
+        // (slid off still held), so
+        // sliding back re-lights it
+        // exactly as the single-finger
+        // path always did.
+        int activePointer = int.MinValue;
+        void SetVisual(Color col, float scale)
+        {
+            if (label != null) label.color = col;
+            var rt = (RectTransform)transform;
+            if (rt != null)
+                rt.localScale =
+                    new Vector3(scale, scale, 1f);
+        }
+        internal void OnWordEnter(int pointerId)
+        {
+            if (!ElandrulaGame
+                    .WordVisualEventAccepted(
+                        activePointer, pointerId))
+                return;
+            SetVisual(hotCol, 1.05f);
+        }
+        internal void OnWordDown(int pointerId)
+        {
+            if (!ElandrulaGame
+                    .WordVisualEventAccepted(
+                        activePointer, pointerId))
+                return;
+            activePointer = pointerId;
+            SetVisual(hotCol, 0.97f);
+        }
+        internal void OnWordUp(int pointerId)
+        {
+            if (!ElandrulaGame
+                    .WordVisualEventAccepted(
+                        activePointer, pointerId))
+                return;
+            activePointer = int.MinValue;
+            ResetVisual();
+        }
+        internal void OnWordExit(int pointerId)
+        {
+            if (!ElandrulaGame
+                    .WordVisualEventAccepted(
+                        activePointer, pointerId))
+                return;
+            ResetVisual();
+        }
         // v0.6.111 audit: same missed-PointerUp
         // family as GuardedButton -- pressing a
         // menu word, backgrounding and lifting
@@ -363,6 +431,7 @@ namespace Elandrula
             }
             staleCheckAt = -1f;
             if (verdict == 2) return;
+            activePointer = int.MinValue;
             ResetVisual();
         }
         void ResetVisual()
@@ -374,6 +443,7 @@ namespace Elandrula
         void OnDisable()
         {
             staleCheckAt = -1f; // v0.6.111
+            activePointer = int.MinValue;
             ResetVisual();
         }
     }
@@ -1092,6 +1162,21 @@ namespace Elandrula
             if (mousePresent && hover)
                 return 2;
             return 0;
+        }
+        // v0.6.174 audit: may this pointer
+        // drive a word button's press
+        // visual (see WordPressVisual)?
+        // Nobody holding it: any pointer
+        // (mouse hover included). Held:
+        // only the owner. Internal so
+        // WordPressVisual shares the
+        // exact decision Smoke asserts.
+        internal static bool
+            WordVisualEventAccepted(
+                int activePointer, int pointerId)
+        {
+            return activePointer == int.MinValue
+                || activePointer == pointerId;
         }
         // v0.6.153 audit: is the page still
         // gliding fast enough that a slider
@@ -2278,7 +2363,7 @@ namespace Elandrula
                     1f, 1f, 1f, 0.97f);
             }
         }
-        const string AppVersionFallback = "0.6.173";
+        const string AppVersionFallback = "0.6.174";
         static string AppVersion()
         {
             string v = Application.version;
@@ -9946,6 +10031,7 @@ namespace Elandrula
             var wpv = go.AddComponent<WordPressVisual>();
             wpv.label = t; // v0.6.88
             wpv.baseCol = baseCol;
+            wpv.hotCol = hotCol; // v0.6.174
             var trig = go.AddComponent<EventTrigger>();
             void AddTrig(EventTriggerType type,
                 UnityEngine.Events.UnityAction<BaseEventData> act)
@@ -9955,26 +10041,22 @@ namespace Elandrula
                 e.callback.AddListener(act);
                 trig.triggers.Add(e);
             }
-            AddTrig(EventTriggerType.PointerEnter, _ =>
-            {
-                t.color = hotCol;
-                rt.localScale = new Vector3(1.05f, 1.05f, 1f);
-            });
-            AddTrig(EventTriggerType.PointerDown, _ =>
-            {
-                t.color = hotCol;
-                rt.localScale = new Vector3(0.97f, 0.97f, 1f);
-            });
-            AddTrig(EventTriggerType.PointerUp, _ =>
-            {
-                t.color = baseCol;
-                rt.localScale = Vector3.one;
-            });
-            AddTrig(EventTriggerType.PointerExit, _ =>
-            {
-                t.color = baseCol;
-                rt.localScale = Vector3.one;
-            });
+            // v0.6.174: routed through the
+            // owner-guarded visual (see
+            // WordPressVisual); colours and
+            // scales are the same values
+            AddTrig(EventTriggerType.PointerEnter, e =>
+                wpv.OnWordEnter(
+                    ((PointerEventData)e).pointerId));
+            AddTrig(EventTriggerType.PointerDown, e =>
+                wpv.OnWordDown(
+                    ((PointerEventData)e).pointerId));
+            AddTrig(EventTriggerType.PointerUp, e =>
+                wpv.OnWordUp(
+                    ((PointerEventData)e).pointerId));
+            AddTrig(EventTriggerType.PointerExit, e =>
+                wpv.OnWordExit(
+                    ((PointerEventData)e).pointerId));
             return btn;
         }
 
